@@ -1,0 +1,7 @@
+# Legacy build (Windows 7 SP1 / 8 / 8.1; Python 3.8.10)
+PySide2==5.15.2.1
+requests==2.31.0
+urllib3<2
+beautifulsoup4==4.12.3
+certifi
+pyinstaller==5.13.2

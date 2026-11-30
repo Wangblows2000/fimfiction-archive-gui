@@ -1,0 +1,434 @@
+"""Backend tests against the local mock server (no network needed)."""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import threading
+import time
+
+import pytest
+
+from tests import mock_server
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("FFA_HOME", str(tmp_path))
+    srv, base = mock_server.serve()
+    mock_server.State.flaky_hits.clear()
+    mock_server.State.requests.clear()
+    from app.settings import Settings
+    from app.database.db import Database
+    from app.downloader.http import HttpClient
+    from app.downloader.manager import DownloadManager
+    s = Settings(str(tmp_path / "settings.json"))
+    s.data.update(base_url=base, request_delay=0.0, retry_count=2, concurrency=3, timeout=10,
+                  fallback_fimfetch=False, fimfetch_url=base)
+    mock_server.State.fimfetch_hits.clear()
+    db = Database(str(tmp_path / "library.db"))
+    client = HttpClient(s, cookie_file=str(tmp_path / "cookies.json"))
+    mgr = DownloadManager(db, client, s)
+    yield {"settings": s, "db": db, "client": client, "mgr": mgr, "base": base, "tmp": tmp_path}
+    mgr.shutdown(2)
+    srv.shutdown()
+
+
+def wait_idle(mgr, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        snap = mgr.queue_snapshot()
+        busy = any(j["state"] == "indexing" for j in mgr.index_jobs.values())
+        if snap["queued"] == 0 and snap["active"] == 0 and not busy:
+            time.sleep(0.2)
+            snap = mgr.queue_snapshot()
+            if snap["queued"] == 0 and snap["active"] == 0:
+                return
+        time.sleep(0.1)
+    raise AssertionError("manager did not become idle: %s" % mgr.queue_snapshot())
+
+
+def test_classify_urls():
+    from app.metadata.parser import classify_url
+    assert classify_url("https://www.fimfiction.net/group/198207/folder/80431/one-human-in-equestria") == ("group_folder", 80431)
+    assert classify_url("https://www.fimfiction.net/story/12345/some-title") == ("story", 12345)
+    assert classify_url("https://www.fimfiction.net/story/download/777/html") == ("story", 777)
+    assert classify_url("12345") == ("story", 12345)
+    assert classify_url("https://www.fimfiction.net/bookshelf/55/favourites")[0] == "bookshelf"
+    assert classify_url("not a url")[0] == "unknown"
+
+
+def test_index_multi_page_irregular_pagination(env):
+    from app.downloader.engine import FolderIndexer
+    idx = FolderIndexer(env["db"], env["client"])
+    res = idx.index(env["base"] + "/group/1/folder/2/test-folder")
+    assert sorted(res.story_ids) == list(range(101, 112))  # 11 stories over 3 pages
+    assert 999 not in res.story_ids                         # sidebar link ignored
+    assert len(res.pages) == 3                              # ?page=2, rel=next cursor page, no duplicates
+    assert not any("order=views" in p for p in res.pages)   # sort links not followed
+    s = env["db"].get_story(102)
+    assert s["title"] == "Test Story 102" and s["author"] == "Author0"
+    assert s["rating"] == "Everyone" and s["words"] == 102234 and s["status"] == "Complete"
+    s4 = env["db"].get_story(104)
+    assert s4["rating"] == "Mature" and s4["status"] == "On Hiatus" and s4["chapters"] == 1
+    assert s["characters"] and set(s["characters"]) <= {"Twilight Sparkle", "Rainbow Dash", "Fluttershy", "Human"}
+    assert s["genres"] and s["cover_url"].endswith("/images/story_102.png")
+    assert s["short_description"].startswith("Description of story 102")
+    folders = env["db"].list_folders()
+    assert folders[0]["name"] == "One Human Folder" and folders[0]["total"] == 11
+    # re-index is idempotent (no duplicates)
+    idx.index(env["base"] + "/group/1/folder/2/test-folder")
+    assert env["db"].list_folders()[0]["total"] == 11
+    assert len(env["db"].list_folders()) == 1
+
+
+def test_download_folder_end_to_end(env):
+    mgr, db, root = env["mgr"], env["db"], env["settings"].stories_dir()
+    mgr.start()
+    mgr.submit_text(env["base"] + "/group/1/folder/2/test-folder")
+    time.sleep(0.5)
+    wait_idle(mgr)
+    states = {sid: db.get_story(sid)["dl_state"] for sid in range(101, 112)}
+    ok = [101, 102, 103, 104, 107, 110, 111]
+    for sid in ok:
+        assert states[sid] == "done", (sid, db.get_story(sid)["dl_error"])
+        st = db.get_story(sid)
+        html = os.path.join(root, st["html_path"])
+        assert os.path.isfile(html)
+        data = open(html, "rb").read()
+        assert data.rstrip().endswith(b"</html>")
+        assert st["chapters"] == 1 + sid % 4 and len(st["chapter_titles"]) == st["chapters"]
+        assert st["cover_path"] and os.path.isfile(os.path.join(root, st["cover_path"]))
+        meta = json.load(open(os.path.join(root, st["local_dir"], "metadata.json"), encoding="utf-8"))
+        assert meta["id"] == sid and meta["title"] == st["title"]
+        assert st["published"] and st["likes"] == sid * 2
+    # truncated transfer detected, never promoted
+    assert states[105] == "failed" and "ncomplete" in db.get_story(105)["dl_error"]
+    assert states[106] == "failed" and "logged in" in db.get_story(106)["dl_error"]
+    assert states[108] == "failed" and "</html>" in db.get_story(108)["dl_error"]
+    assert states[109] == "failed" and "not found" in db.get_story(109)["dl_error"].lower()
+    for sid in (105, 106, 108, 109):
+        st = db.get_story(sid)
+        assert not st["html_path"]
+    assert not [f for _, _, fs in os.walk(root) for f in fs if f.endswith(".part")]
+    assert not glob.glob(os.path.join(root, "**", "story.html"), recursive=True) or \
+        len(glob.glob(os.path.join(root, "*", "story.html"))) == len(ok)
+    # flaky story needed retries
+    assert mock_server.State.flaky_hits[107] == 3
+    stats = db.download_stats()
+    assert stats["archived"] == len(ok) and stats["failed"] == 4 and stats["downloaded_all_time"] == len(ok)
+    assert stats["words"] == sum(db.get_story(s)["words"] for s in ok)
+
+
+def test_no_duplicate_downloads_and_manual_retry(env):
+    mgr, db = env["mgr"], env["db"]
+    mgr.start()
+    mgr.submit_text(env["base"] + "/story/101/x " + env["base"] + "/story/101/x 101")
+    wait_idle(mgr)
+    hits = [r for r in mock_server.State.requests if r.startswith("/story/download/101/")]
+    assert len(hits) == 1
+    assert not mgr.enqueue(101)          # already archived -> skipped
+    # manual retry of a failed story
+    mgr.enqueue(107)
+    wait_idle(mgr)
+    assert db.get_story(107)["dl_state"] == "done"
+    env["settings"].data["retry_count"] = 0
+    mock_server.State.flaky_hits.clear()
+    db.set_state(107, "failed")
+    mgr.retry(107)                       # first hit 500 -> failed (no auto retry)
+    wait_idle(mgr)
+    assert db.get_story(107)["dl_state"] == "failed"
+    mgr.retry(107)
+    wait_idle(mgr)
+    assert db.get_story(107)["dl_state"] == "failed"
+    mgr.retry(107)                       # third hit succeeds
+    wait_idle(mgr)
+    assert db.get_story(107)["dl_state"] == "done"
+
+
+def test_stop_and_recover(env):
+    mgr, db = env["mgr"], env["db"]
+    mock_server.State.delay = 0.4
+    try:
+        mgr.set_concurrency(1)
+        mgr.start()
+        for sid in (101, 102, 103, 104):
+            mgr.enqueue(sid)
+        time.sleep(0.3)
+        mgr.stop_all()
+        wait_idle(mgr)
+        states = [db.get_story(s)["dl_state"] for s in (101, 102, 103, 104)]
+        assert "stopped" in states
+        root = env["settings"].stories_dir()
+        assert not [f for _, _, fs in os.walk(root) for f in fs if f.endswith(".part")]
+        # simulate crash: rows left in 'downloading'/'queued'
+        db.set_state(103, "downloading")
+        db.set_state(104, "queued")
+        n = mgr.recover()
+        assert n["downloads"] == 2
+        wait_idle(mgr)
+        assert db.get_story(103)["dl_state"] == "done" and db.get_story(104)["dl_state"] == "done"
+        assert mgr.retry_failed() >= 1
+        wait_idle(mgr)
+        assert all(db.get_story(s)["dl_state"] == "done" for s in (101, 102, 103, 104))
+    finally:
+        mock_server.State.delay = 0.0
+
+
+def test_interrupted_index_resumes(env):
+    from app.downloader.engine import FolderIndexer
+    from app.downloader.http import Cancelled
+    db = env["db"]
+    idx = FolderIndexer(db, env["client"])
+    cancel = threading.Event()
+    seen = []
+
+    def on_page(url, n, found):
+        seen.append(n)
+        if n == 1:
+            cancel.set()
+    with pytest.raises(Cancelled):
+        idx.index(env["base"] + "/group/1/folder/2/test-folder", cancel=cancel, on_page=on_page)
+    jobs = db.unfinished_jobs()
+    assert len(jobs) == 1 and jobs[0]["cursor"]["visited"] and jobs[0]["cursor"]["pending"]
+    db.update_job(jobs[0]["id"], state="running")
+    before = len(mock_server.State.requests)
+    res = idx.index(jobs[0]["url"], job_id=jobs[0]["id"])
+    assert sorted(res.story_ids) == list(range(101, 112))
+    page_hits = [r for r in mock_server.State.requests[before:] if r.startswith("/group/")]
+    assert len(page_hits) == 2           # page 1 was not fetched again
+    assert db.unfinished_jobs() == []
+
+
+def test_validate_export_rejects_bad_files():
+    from app.metadata.parser import validate_export
+    good = mock_server.export(mock_server.story(101)).encode()
+    assert validate_export(good, len(good), 2)[0]
+    assert not validate_export(good[:-200], len(good))[0]
+    assert not validate_export(good[:-200])[0]
+    assert not validate_export(good, None, 9)[0]
+    assert not validate_export(mock_server.LOGIN_PAGE.encode())[0]
+    cf = b"<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>cf-chl challenges.cloudflare.com</body></html>"
+    ok, reason = validate_export(cf)
+    assert not ok and "challenge" in reason
+    cut = "<!DOCTYPE html><html><body><p>café</p></body></html>".encode()
+    assert not validate_export(cut[:cut.index(b"\xa9")] + b" " * 300)[0]
+
+
+def test_library_query_search_sort_filter_folders(env):
+    from app.downloader.engine import FolderIndexer
+    db = env["db"]
+    FolderIndexer(db, env["client"]).index(env["base"] + "/group/1/folder/2/test-folder")
+    q = db.query_stories
+    assert len(q()) == 11
+    assert [s["id"] for s in q(search="story 105")] == [105]
+    assert len(q(search="author1")) == 3
+    assert all("Twilight Sparkle" in s["characters"] for s in q(search="twilight"))
+    words = [s["words"] for s in q(sort="words", desc=True)]
+    assert words == sorted(words, reverse=True)
+    titles = [s["title"].lower() for s in q(sort="title")]
+    assert titles == sorted(titles)
+    ratings = [s["rating"] for s in q(sort="rating")]
+    order = {"Everyone": 0, "Teen": 1, "Mature": 2}
+    assert [order[r] for r in ratings] == sorted(order[r] for r in ratings)
+    teen = q(filters={"ratings": ["Teen"]})
+    assert teen and all(s["rating"] == "Teen" for s in teen)
+    comp = q(filters={"completion": ["Complete"], "min_words": 104000})
+    assert comp and all(s["status"] == "Complete" and s["words"] >= 104000 for s in comp)
+    chars = q(filters={"characters": ["Fluttershy"]})
+    assert chars and all("Fluttershy" in s["characters"] for s in chars)
+    combo = q(search="human", filters={"ratings": ["Everyone", "Teen"], "max_words": 106000})
+    assert all(s["words"] <= 106000 and s["rating"] in ("Everyone", "Teen") for s in combo)
+    # folders
+    f1 = db.create_folder("Favourites")
+    f2 = db.create_folder("To read")
+    db.add_to_folder(f1, [101, 102, 103])
+    db.add_to_folder(f2, [103])
+    assert {s["id"] for s in q(folder_id=f1)} == {101, 102, 103}
+    db.move_to_folder(f1, f2, [101])
+    assert {s["id"] for s in q(folder_id=f1)} == {102, 103}
+    assert {s["id"] for s in q(folder_id=f2)} == {101, 103}
+    db.rename_folder(f2, "Later")
+    assert db.get_folder(f2)["name"] == "Later"
+    db.delete_folder(f1)
+    assert db.get_folder(f1) is None and db.get_story(102) is not None
+    db.set_folder_sort(f2, "words", True)
+    assert db.get_folder(f2)["sort_key"] == "words"
+
+
+def test_reading_progress_persists(env, tmp_path):
+    from app.database.db import Database
+    db = env["db"]
+    db.upsert_story(5, {"title": "Five"})
+    db.mark_opened(5)
+    db.save_progress(5, 2, "Chapter 3", 0.25, 61.5, 1234.0, add_seconds=30)
+    db.close()
+    db2 = Database(db.path)
+    r = db2.get_reading(5)
+    assert r["chapter"] == 2 and abs(r["chapter_frac"] - 0.25) < 1e-9 and r["percent"] == 61.5 and r["seconds"] == 30
+    assert [s["id"] for s in db2.reading_shelf("current")] == [5]
+    db2.save_progress(5, 3, "Chapter 4", 1.0, 100.0)
+    assert db2.get_reading(5)["status"] == "finished"
+    assert [s["id"] for s in db2.reading_shelf("finished")] == [5]
+    db2.set_read_status(5, "want")
+    assert [s["id"] for s in db2.reading_shelf("want")] == [5]
+
+
+def test_backup_restore_and_recovery(env):
+    from app import recovery
+    from app.downloader.engine import FolderIndexer
+    db, mgr = env["db"], env["mgr"]
+    mgr.start()
+    mgr.enqueue(101)
+    mgr.enqueue(102)
+    wait_idle(mgr)
+    root = env["settings"].stories_dir()
+    bk = os.path.join(str(env["tmp"]), "b.db")
+    db.backup_to(bk)
+    db.delete_story(101)
+    assert db.get_story(101) is None
+    db.restore_from(bk)
+    assert db.get_story(101)["dl_state"] == "done"
+    # stray .part and missing-file detection
+    st = db.get_story(102)
+    open(os.path.join(root, st["local_dir"], ".story.html.1.part"), "wb").write(b"partial")
+    os.unlink(os.path.join(root, st["html_path"]))
+    rep = recovery.run_checks(db, env["settings"])
+    assert rep["part_files_removed"] == 1 and 102 in rep["missing_files"]
+    assert db.get_story(102)["dl_state"] == "failed"
+    # rebuild index from metadata.json files into an empty database
+    from app.database.db import Database
+    db3 = Database(os.path.join(str(env["tmp"]), "rebuilt.db"))
+    n = recovery.rebuild_from_disk(db3, env["settings"])
+    assert n == 1 and db3.get_story(101)["dl_state"] == "done"
+    assert db3.get_story(101)["chapters"] == 2
+
+
+def test_fimfetch_fallback(env):
+    mgr, db, root = env["mgr"], env["db"], env["settings"].stories_dir()
+    env["settings"].data["fallback_fimfetch"] = True
+    env["settings"].data["retry_count"] = 1
+    mgr.start()
+    for sid in (101, 105, 106, 108, 109):
+        mgr.enqueue(sid)
+    wait_idle(mgr)
+    st = {sid: db.get_story(sid) for sid in (101, 105, 106, 108, 109)}
+    assert st[101]["dl_state"] == "done" and st[101]["source"] == "fimfiction"
+    # truncated (after retries), login-required and deleted stories come from fimfetch
+    for sid in (105, 106, 109):
+        assert st[sid]["dl_state"] == "done" and st[sid]["source"] == "fimfetch", (sid, st[sid]["dl_error"])
+        data = open(os.path.join(root, st[sid]["html_path"]), "rb").read()
+        assert data.rstrip().endswith(b"</html>") and st[sid]["chapters"] == 1 + sid % 4
+    assert st[109]["title"] == "Test Story 109"        # title recovered from the archive copy
+    # missing on both sources: failure message mentions both
+    assert st[108]["dl_state"] == "failed" and "fimfetch" in st[108]["dl_error"]
+    # transient error: fimfetch only tried on the last attempt (105 hit Fimfiction twice first)
+    hits = [r for r in mock_server.State.requests if r.startswith("/story/download/105/")]
+    assert len(hits) == 2
+    assert 101 not in mock_server.State.fimfetch_hits
+    assert not [f for _, _, fs in os.walk(root) for f in fs if f.endswith(".part")]
+
+
+def test_fimfetch_truncated_copy_rejected(env):
+    from app.downloader.engine import StoryDownloader
+    from app.downloader.http import FetchError
+    env["settings"].data["fallback_fimfetch"] = True
+    dl = StoryDownloader(env["db"], env["client"], env["settings"])
+    env["db"].upsert_story(104, {"title": "Test Story 104"})
+    # force the primary to fail permanently by pointing it at a missing story id path
+    env["settings"].data["fetch_story_page"] = False
+    orig = dl._fetch_export
+
+    def failing(url, *a, **k):
+        if "/story/download/" in url:
+            raise FetchError("not_found", "test")
+        return orig(url, *a, **k)
+    dl._fetch_export = failing
+    with pytest.raises(FetchError) as ei:
+        dl.download(104)
+    assert "fimfetch" in str(ei.value.detail)
+    assert env["db"].get_story(104)["dl_state"] != "done"
+
+
+def test_update_check_and_versioned_redownload(env):
+    mgr, db = env["mgr"], env["db"]
+    root = env["settings"].stories_dir()
+    mgr.start()
+    mgr.enqueue(102)
+    wait_idle(mgr)
+    st = db.get_story(102)
+    assert st["chapters"] == 3 and not st["update_available"]
+    # live story grows by one chapter
+    orig = mock_server.story
+
+    def grown(i):
+        s = orig(i)
+        if i == 102:
+            s["chapters"] = s["chapters"] + ["Chapter 4: New"]
+        return s
+    mock_server.story = grown
+    try:
+        mgr.downloader.refresh_metadata(102)
+        st = db.get_story(102)
+        assert st["update_available"] == 1 and st["remote_chapters"] == 4 and st["chapters"] == 3
+        assert [s["id"] for s in db.query_stories(filters={"smart": "updates"})] == [102]
+        mgr.retry(102)
+        wait_idle(mgr)
+        st = db.get_story(102)
+        assert st["chapters"] == 4 and st["update_available"] == 0
+        vdir = os.path.join(root, st["local_dir"], "versions")
+        assert len(os.listdir(vdir)) == 1     # previous archive kept
+    finally:
+        mock_server.story = orig
+
+
+def test_cover_from_story_html_and_refind(env):
+    from app.metadata.parser import best_cover_url
+    assert best_cover_url("https://cdn-img.fimfiction.net/story/2qgw-1432587102-221016-medium") == \
+        "https://cdn-img.fimfiction.net/story/2qgw-1432587102-221016-large"
+    assert best_cover_url("https://cdn-img.fimfiction.net/story/2qgw-1432587102-221016-large").endswith("-large")
+    mgr, db = env["mgr"], env["db"]
+    root = env["settings"].stories_dir()
+    env["settings"].data["fetch_story_page"] = False
+    mgr.start()
+    mgr.enqueue(101)
+    wait_idle(mgr)
+    st = db.get_story(101)
+    # cover comes from the image at the top of the archived story
+    assert st["cover_path"] and st["cover_url"].endswith("/images/story_101.png")
+    # simulate an old archive without a cover: search again finds it from story.html
+    os.unlink(os.path.join(root, st["cover_path"]))
+    db.upsert_story(101, {"cover_path": "", "cover_url": ""}, overwrite_empty=True)
+    assert db.stories_without_cover() == [101]
+    rel = mgr.downloader.find_cover(101)
+    assert rel and os.path.isfile(os.path.join(root, rel)) and db.stories_without_cover() == []
+
+
+def test_group_index_and_download(env):
+    from app.metadata.parser import classify_url
+    assert classify_url("https://www.fimfiction.net/group/824/twilights-library") == ("group", 824)
+    assert classify_url("https://www.fimfiction.net/group/824/folder/83778/stories-for-consideration")[0] == "group_folder"
+    mgr, db, root = env["mgr"], env["db"], env["settings"].stories_dir()
+    mgr.start()
+    t = mgr.start_group(env["base"] + "/group/1/test-group", download=True)
+    t.join(60)
+    wait_idle(mgr)
+    g = db.get_group(1)
+    assert g["name"] == "Test Group" and g["founder"] == "Boss" and g["stats"].get("members") == 1234
+    assert g["icon_path"] and os.path.isfile(os.path.join(root, g["icon_path"]))
+    assert g["banner_path"] and os.path.isfile(os.path.join(root, g["banner_path"]))
+    assert "<a href" in g["description_html"]
+    folders = {f["ff_folder_id"]: f for f in db.group_folders(1)}
+    assert set(folders) == {2, 3, 4}                      # page 2 of the folder list followed
+    f3 = folders[3]
+    assert "camo" in f3["image_url"] and f3["image_path"] and "Shared picks" in f3["description_html"]
+    assert set(db.folder_story_ids(f3["id"])) == {101, 102, 111}
+    # shared stories downloaded once, membership kept in both folders
+    hits = [r for r in mock_server.State.requests if r.startswith("/story/download/101/")]
+    assert len(hits) == 1 and 101 in db.folder_story_ids(folders[2]["id"])
+    assert len([d for d in os.listdir(root) if d.startswith("Test Story 101")]) == 1
+    # re-index: nothing re-downloaded, folder rows not duplicated
+    mgr.start_group(env["base"] + "/group/1/test-group", download=True).join(60)
+    wait_idle(mgr)
+    assert len([r for r in mock_server.State.requests if r.startswith("/story/download/101/")]) == 1
+    assert len(db.group_folders(1)) == 3

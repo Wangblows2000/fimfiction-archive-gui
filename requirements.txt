@@ -1,0 +1,8 @@
+# Modern build (Windows 10/11, Python 3.12, 64-bit)
+PySide6==6.8.1
+requests>=2.32
+beautifulsoup4>=4.12
+certifi
+# build / test
+pyinstaller==6.11.1
+pytest

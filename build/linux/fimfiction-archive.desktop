@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FAG
+Comment=Offline Fimfiction downloader, library and reader
+Exec=fimfiction-archive
+Icon=fimfiction-archive
+Categories=Office;Viewer;
+Terminal=false
