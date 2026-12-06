@@ -27,3 +27,4 @@
 | 2026-12-06 | Dreamcast CDI stress: 1,500 stories (71 MB) in Flycast | 215 library pages, sort by author, search, folder filter, story open: no crash; CJK chars shown as boxes |
 | 2026-12-06 | mkdcdisc Windows cross-build (MinGW, static) run under Wine | CDI boots and reads in Flycast |
 | 2026-12-06 | DOS PAGER.COM in DOSBox 0.74 | READ 0002 → page 1, next, next, back, quit OK |
+| 2026-12-06 | v2.0.1 packaged builds (FAG.exe, FAG_Legacy.exe under Wine; Linux exe; AppImage) | selftest incl. ZIP, ISO and Dreamcast CDI export: all pass; group smoke: 10 archived, nested folder kept |
