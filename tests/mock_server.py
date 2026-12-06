@@ -184,7 +184,10 @@ class Handler(BaseHTTPRequestHandler):
 <div>Founder: <a href="/user/5/Boss">Boss</a></div><span>1,234 members</span>
 <div class="group-description bbcode"><p>A <a href="https://example.com">group</a> about humans.</p>
 <p><img src="/camo/xyz?url=https%3A%2F%2Fderpicdn.net%2Fa.png"></p></div>
-<div class="group-folders">FOLDERS</div></body></html>""".replace("FOLDERS", folders)
+<div class="group-folders">FOLDERS</div>
+<div class="similar-groups"><h2>Similar Groups</h2><img src="/images/group/zzzz-2-128">
+<a href="/group/2/other-group">Other Group</a><a href="/group/2/folder/9/foreign">Foreign folder</a></div>
+<link rel="canonical" href="/group/1/test-group"></body></html>""".replace("FOLDERS", folders)
             return self._send(200, html.encode())
         m = re.match(r"^/group/1/folder/3/[^/]+/?$", u.path)
         if m:
@@ -192,7 +195,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, ("""<!DOCTYPE html><html><head><title>Second Folder - FiMFiction.net</title></head><body>
 <main><h1 class="folder-title">Second Folder</h1><div class="folder-description bbcode"><p>Shared picks.</p>
 <img src="/camo/EDe7?url=https%%3A%%2F%%2Fderpicdn.net%%2Fimg%%2Flarge.png"></div>
+<div class="subfolders"><a href="/group/1/folder/5/sub-folder">Sub Folder</a></div>
 <ul class="story-card-list">%s</ul></main></body></html>""" % cards).encode())
+        if re.match(r"^/group/1/folder/5/[^/]+/?$", u.path):
+            return self._send(200, ("""<!DOCTYPE html><html><head><title>Sub Folder - FiMFiction.net</title></head><body>
+<div class="breadcrumbs"><a href="/group/1/test-group">Test Group</a> <a href="/group/1/folder/3/second-folder">Second Folder</a></div>
+<main><h1 class="folder-title">Sub Folder</h1><div class="folder-description bbcode"><p>Sub Folder</p><p>Nested picks.</p></div>
+<ul class="story-card-list">%s</ul></main></body></html>""" % card(story(103))).encode())
         if re.match(r"^/group/1/folder/4/[^/]+/?$", u.path):
             return self._send(200, b"<!DOCTYPE html><html><head><title>Empty Folder</title></head><body><main><h1 class='folder-title'>Empty Folder</h1><ul class='story-card-list'></ul></main></body></html>")
         if u.path.startswith("/images/group") or u.path.startswith("/camo"):

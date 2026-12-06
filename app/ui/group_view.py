@@ -13,7 +13,7 @@ from .widgets import elide, push, text_width, tool_button
 ROLE_FOLDER = Qt.UserRole + 11
 
 
-def _local_html(html: str, root: str, max_img: int = 360) -> str:
+def _local_html(html: str, root: str, max_img: int = 360, skip: str = "") -> str:
     """Description HTML for QTextBrowser using the locally cached images
     (works offline). Images keep their aspect ratio and fit the panel."""
     c = theme.colors()
@@ -23,8 +23,8 @@ def _local_html(html: str, root: str, max_img: int = 360) -> str:
     def repl(m):
         tag = m.group(0)
         lm = re.search(r'src="ffa-local:([^"]+)"', tag)
-        if not lm:
-            return ""                      # not cached: never show a broken image
+        if not lm or (skip and lm.group(1) == skip):
+            return ""                      # not cached (never a broken image) or already shown beside the text
         path = os.path.join(root, lm.group(1))
         img = QtGui.QImage(path)
         if img.isNull():
@@ -141,7 +141,7 @@ class FolderHeader(QtWidgets.QFrame):
         if f.get("removed"):
             bits.append("<span style='color:%s'>no longer on Fimfiction</span>" % c["danger"])
         self.parent_lbl.setText("  \u00b7  ".join(bits))
-        self.desc.setHtml(_local_html(f.get("description_html"), root))
+        self.desc.setHtml(_local_html(f.get("description_html"), root, skip=f.get("image_path") if pm is not None else ""))
         self.setVisible(True)
 
     def preferred_height(self) -> int:

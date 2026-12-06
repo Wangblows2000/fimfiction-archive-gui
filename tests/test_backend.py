@@ -419,7 +419,12 @@ def test_group_index_and_download(env):
     assert g["banner_path"] and os.path.isfile(os.path.join(root, g["banner_path"]))
     assert "<a href" in g["description_html"]
     folders = {f["ff_folder_id"]: f for f in db.group_folders(1)}
-    assert set(folders) == {2, 3, 4}                      # page 2 of the folder list followed
+    assert set(folders) == {2, 3, 4, 5}                   # page 2 of the folder list + nested sub-folder
+    assert 9 not in folders and db.get_group(2) is None   # "Similar groups" box ignored
+    assert folders[5]["parent_id"] == folders[3]["id"]    # hierarchy preserved
+    assert "Nested picks" in folders[5]["description_html"] and not folders[5]["description_html"].count("Sub Folder")
+    assert "ffa-local:" in g["description_html"]          # description image cached locally
+    assert g["icon_path"].startswith("_groups/1/img-")
     f3 = folders[3]
     assert "camo" in f3["image_url"] and f3["image_path"] and "Shared picks" in f3["description_html"]
     assert set(db.folder_story_ids(f3["id"])) == {101, 102, 111}
@@ -431,4 +436,38 @@ def test_group_index_and_download(env):
     mgr.start_group(env["base"] + "/group/1/test-group", download=True).join(60)
     wait_idle(mgr)
     assert len([r for r in mock_server.State.requests if r.startswith("/story/download/101/")]) == 1
-    assert len(db.group_folders(1)) == 3
+    assert len(db.group_folders(1)) == 4
+
+
+def test_group_folder_url_keeps_group_and_blacklist(env):
+    mgr, db, s = env["mgr"], env["db"], env["settings"]
+    s.data["tag_blacklist_enabled"] = True
+    s.data["tag_blacklist"] = ["comedy"]
+    mgr.start()
+    mgr.submit_text(env["base"] + "/group/1/folder/3/second-folder")
+    time.sleep(0.5)
+    wait_idle(mgr)
+    g = db.get_group(1)
+    assert g and g["name"] == "Test Group"
+    f = [x for x in db.group_folders(1) if x["ff_folder_id"] == 3][0]
+    assert f["name"] == "Second Folder"                      # not a generic name
+    assert [x["ff_folder_id"] for x in db.group_folders(1) if x["parent_id"] == f["id"]] == [5]
+    excluded = {sid for sid in (101, 102, 111, 103) if "Comedy" in (db.get_story(sid)["tags"] or [])}
+    assert excluded
+    for sid in excluded:
+        assert db.get_story(sid)["dl_state"] == "excluded" and "Comedy" in mgr.excluded[sid]
+    for sid in {101, 102, 111, 103} - excluded:
+        assert db.get_story(sid)["dl_state"] == "done"
+    sid = sorted(excluded)[0]
+    mgr.enqueue(sid, force=True, override=True)            # explicit override
+    wait_idle(mgr)
+    assert db.get_story(sid)["dl_state"] == "done"
+
+
+def test_wrong_group_rejected(env):
+    from app.downloader.engine import GroupIndexer
+    from app.downloader.http import FetchError
+    gi = GroupIndexer(env["db"], env["client"], env["settings"])
+    with pytest.raises(FetchError):
+        gi.index(env["base"] + "/group/77/nothing")   # mock serves no such group -> error, nothing stored
+    assert env["db"].get_group(77) is None

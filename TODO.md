@@ -9,6 +9,6 @@ Builds: /opt/winpy/build_all.sh (paths point to the OLD dir — update before us
 - [x] Index before download (start_index/start_group queue only after complete index); folder URL -> start_group_folder (keeps group)
 - [x] Tag blacklist (settings, manager.enqueue/download, discovered panel, override menu)
 - [x] Automatic Collections rename; nested group folders in tree; adaptive description panels + splitters; breadcrumb header
-- [ ] mock: nested sub-folder, similar-group box, blacklist test; run full pytest
+- [x] tests: 17 backend + 9 GUI pass (nested, similar-group, blacklist, folder-url keeps group)
 ## Phase 2 author archiving  ## Phase 3 archive format  ## Phase 4 export centre + discs
 ## Phase 5 standalone readers (portable HTML reader = universal; Win/Linux exe reader-only mode)  ## Phase 6 Android

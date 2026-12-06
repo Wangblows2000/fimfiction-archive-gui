@@ -355,12 +355,12 @@ def test_group_pages(gui):
     from app.ui.library_page import ROLE_KEY
     app, win, ctx = gui["app"], gui["win"], gui["ctx"]
     ctx.manager.start_group(gui["base"] + "/group/1/test-group", download=True)
-    _wait(app, lambda: _idle(ctx) and ctx.db.get_group(1) and len(ctx.db.group_folders(1)) == 3, 90, "group")
+    _wait(app, lambda: _idle(ctx) and ctx.db.get_group(1) and len(ctx.db.group_folders(1)) == 4, 90, "group")
     win.go(1)
     lib = win.library
     lib.reload_folders()
     gi = [it for it in lib._all_items() if it.data(0, ROLE_KEY) == ("fgroup", 1)][0]
-    assert gi.childCount() == 3 and gi.parent().text(0).startswith("FIMFICTION")
+    assert gi.childCount() == 3 and sum(gi.child(i).childCount() for i in range(3)) == 1 and gi.parent().text(0).startswith("FIMFICTION")
     lib.tree.setCurrentItem(gi)
     _pump(app, 0.6)
     assert lib.center.currentIndex() == 1 and lib.group_page.model.rowCount() == 3
