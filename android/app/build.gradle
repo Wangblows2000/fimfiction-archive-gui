@@ -1,16 +1,47 @@
 plugins { id 'com.android.application' }
+
 android {
     namespace 'net.fag.reader'
     compileSdk 34
     defaultConfig {
+        // unchanged so the old "FAG Reader" app upgrades in place
         applicationId "net.fag.reader"
         minSdk 21
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "2.0.2"
     }
     buildTypes {
         release { minifyEnabled false; signingConfig signingConfigs.debug }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    packagingOptions { resources { excludes += ['META-INF/*.md', 'META-INF/LICENSE*', 'META-INF/NOTICE*'] } }
+    lint {
+        checkDependencies true          // also lints the :core module against minSdk 21
+        abortOnError false
+        disable 'GradleDependency', 'OldTargetApi', 'SetTextI18n', 'HardcodedText', 'IconMissingDensityFolder', 'IconLocation'
+    }
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                systemProperty 'fag.repo', rootProject.projectDir.parentFile.absolutePath
+                systemProperty 'fag.shots', new File(rootProject.projectDir.parentFile, 'docs/screenshots/android').absolutePath
+                maxHeapSize = '2g'
+                // Robolectric's native BitmapFactory reads FileDescriptor.fd reflectively.
+                jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'
+                // Robolectric downloads android-all-instrumented itself; use the same Maven Central mirror.
+                systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+                systemProperty 'robolectric.dependency.repo.id', 'central-mirror'
+                testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat 'full'; showStandardStreams = true }
+                outputs.upToDateWhen { false }
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation project(':core')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
 }

@@ -1,4 +1,11 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-rootProject.name = "FAGReader"
-include ':app'
+dependencyResolutionManagement {
+    repositories {
+        google()
+        // Google's mirror of Maven Central, tried first: Central rate-limits the very large Robolectric runtime jars (HTTP 429).
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+    }
+}
+rootProject.name = "FAG"
+include ':app', ':core'

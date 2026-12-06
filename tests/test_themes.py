@@ -205,3 +205,31 @@ def test_dreamcast_themes(th, tmp_path):
     k = ids.index(tid)
     assert rows[k][16] == "1" and (fag / "T" / ("%02d.RAW" % k)).stat().st_size == 640 * 480 * 2
     assert rows[0][16] == "0" and not (fag / "T" / "00.RAW").exists()
+
+
+ANDROID_EXPORT = os.path.join(os.path.dirname(os.path.dirname(__file__)), "android", "core", "build",
+                              "android-exported-midnight-library.fagtheme")
+
+
+@pytest.mark.skipif(not os.path.isfile(ANDROID_EXPORT), reason="run the Android core tests first (gradle :core:test)")
+def test_theme_exported_by_android_imports_on_desktop(th):
+    tid, warn = th.import_package(ANDROID_EXPORT)
+    t = th.load(tid)
+    src = json.loads(zipfile.ZipFile(EXAMPLE).read("theme.json"))
+    assert tid == "midnight-library" and not warn
+    assert t["app"] == src["app"] and t["reader"]["page_bg"] == src["reader"]["page_bg"]
+    assert th.asset_path(t, t["reader"]["bg_image"]) and th.asset_path(t, t["logos"]["reader"])
+
+
+ANDROID_CSS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "android", "core", "build",
+                           "android-midnight-library.css")
+
+
+@pytest.mark.skipif(not os.path.isfile(ANDROID_CSS), reason="run the Android core tests first (gradle :core:test)")
+def test_android_html_export_css_matches_desktop(th):
+    """ThemePack.java is a port of themepack.theme_css: the same theme must give the same CSS on both platforms."""
+    from app.export import themepack
+    tid = th.import_package(EXAMPLE)[0]
+    desktop = themepack.theme_css(th.load(tid), True, True)
+    with open(ANDROID_CSS, encoding="utf-8") as f:
+        assert f.read() == desktop

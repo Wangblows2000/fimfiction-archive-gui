@@ -1,0 +1,27 @@
+// Pure-Java archiver core (no android.* imports): runs on the plain JVM for tests and inside the app.
+plugins { id 'java-library' }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:-options']
+}
+
+dependencies {
+    // jsoup 1.15.4: last line that only touches java.util.function in forEach helpers we never call,
+    // so it runs on Android API 21 without core-library desugaring.
+    api 'org.jsoup:jsoup:1.15.4'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+test {
+    // the tests start tests/mock_server.py from the repository root
+    systemProperty 'fag.repo', rootProject.projectDir.parentFile.absolutePath
+    systemProperty 'fag.assets', file('../app/src/main/assets/fagreader').absolutePath
+    systemProperty 'fag.out', layout.buildDirectory.dir('test-output').get().asFile.absolutePath
+    testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat 'full'; showStandardStreams = true }
+    outputs.upToDateWhen { false }
+}

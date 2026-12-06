@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Outgoing connections: HTTPS only, trusting the system certificate store (no user-added CAs, no overrides).
+     The optional Wi-Fi transfer is a local server the computer connects to, so it needs no clear-text exception here. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors><certificates src="system" /></trust-anchors>
+    </base-config>
+</network-security-config>

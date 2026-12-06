@@ -1,8 +1,15 @@
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.Light.DarkActionBar">
+    <!-- Colours are applied from the active .fagtheme at runtime; these are the FAG Light defaults. -->
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">#3b5480</item>
         <item name="android:colorPrimaryDark">#2a3d5e</item>
         <item name="android:colorAccent">#3b68af</item>
         <item name="android:windowBackground">@android:color/white</item>
+    </style>
+    <style name="AppTheme.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#1b2a42</item>
+        <item name="android:colorPrimaryDark">#121c2d</item>
+        <item name="android:colorAccent">#4f7cc2</item>
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

@@ -97,9 +97,10 @@ def theme_css(t: Dict[str, Any], has_bg: bool, has_logo: bool) -> str:
         % (c["top_text"], c["top"], bar_border),
         "html.fagstory{%s}" % bg_decl,
         "html.fagstory body{background:%s;background:%s;color:%s!important;font-family:\"%s\",Georgia,serif;"
-        "line-height:%s;max-width:%dpx;margin:0 auto!important;padding-left:%dpx!important;padding-right:%dpx!important;"
+        "font-size:%dpx;line-height:%s;max-width:%dpx;margin:0 auto!important;padding-left:%dpx!important;padding-right:%dpx!important;"
         "min-height:100%%}"
-        % (page, _rgba(page, po), r["fg"], r.get("font_family", "Georgia").replace('"', ""), r.get("line_height", 1.6),
+        % (page, _rgba(page, po), r["fg"], r.get("font_family", "Georgia").replace('"', ""), int(r.get("font_size", 19)),
+           r.get("line_height", 1.6),
            int(r.get("text_width", 760)), int(r.get("margin", 40)), int(r.get("margin", 40))),
         "html.fagstory body a{color:%s}html.fagstory body h1,html.fagstory body h2,"
         "html.fagstory body h3{color:%s}html.fagstory body hr{border:0;border-top:1px solid %s}"
