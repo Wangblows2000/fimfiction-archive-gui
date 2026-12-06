@@ -65,7 +65,11 @@ def main(home, out):
     lib = win.library
 
     def shot(name, w=None, secs=0.6):
+        from app.ui import theme as _th
         pump(app, secs)
+        for _ in range(3):                      # covers decode in the background: wait, then repaint
+            _th.cover_loader().pool.waitForDone(5000)
+            pump(app, 0.15)
         (w or win).grab().save(os.path.join(out, name + ".png"))
         print("saved", name)
 

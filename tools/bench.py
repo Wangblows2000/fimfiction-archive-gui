@@ -217,7 +217,84 @@ def step_export(d):
     return out
 
 
-STEPS = {"db": step_db, "gui": step_gui, "export": step_export}
+def make_covers(d, n=400):
+    """Give the first n stories (by title) a real-size JPEG cover (1000x1420), like Fimfiction covers."""
+    from app.qt import QtGui, QtCore, Qt
+    from app import paths
+    from app.database.db import Database
+    db = Database(paths.database_path())
+    ids = [r[0] for r in db.conn.execute("SELECT id FROM stories WHERE dl_state='done' ORDER BY title COLLATE NOCASE "
+                                         "LIMIT ?", (n,))]
+    r = random.Random(7)
+    with db.transaction() as c:
+        for sid in ids:
+            rel = "covers/c%d.jpg" % sid
+            p = os.path.join(d, "stories", rel)
+            if not os.path.exists(p):
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                img = QtGui.QImage(1000, 1420, QtGui.QImage.Format_RGB32)
+                img.fill(QtGui.QColor(r.randrange(256), r.randrange(256), r.randrange(256)))
+                pt = QtGui.QPainter(img)
+                for _ in range(40):
+                    pt.setBrush(QtGui.QColor(r.randrange(256), r.randrange(256), r.randrange(256), 120))
+                    pt.setPen(Qt.NoPen)
+                    pt.drawEllipse(r.randrange(1000), r.randrange(1420), r.randrange(80, 500), r.randrange(80, 500))
+                pt.end()
+                img.save(p, "JPEG", 88)
+            c.execute("UPDATE stories SET cover_path=? WHERE id=?", (rel, sid))
+
+
+def step_covers(d):
+    """Grid view with real covers: first paint, scrolling 10 screens, and time until every cover is decoded."""
+    os.environ["FFA_HOME"] = d
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from app.qt import QtWidgets
+    app = QtWidgets.QApplication([])
+    app.setStyle("Fusion")
+    make_covers(d)
+    from app.settings import Settings
+    from app.database.db import Database
+    from app.downloader.http import HttpClient
+    from app.downloader.manager import DownloadManager
+    from app import paths
+    from app.ui import theme
+    from app.ui.main_window import AppContext, MainWindow
+    st = Settings()
+    st.data["library_view"] = "grid"
+    theme.set_mode("light")
+    app.setStyleSheet(theme.stylesheet(1.0))
+    db = Database(paths.database_path())
+    client = HttpClient(st)
+    ctx = AppContext(st, db, client, DownloadManager(db, client, st))
+    win = MainWindow(ctx)
+    win.resize(1400, 900)
+    win.show()
+    app.processEvents()
+    win.go(1)
+    lib = win.library
+    out = {}
+    lib.set_view_mode("detailed", save=False)
+    app.processEvents()
+    t = time.perf_counter()
+    lib.set_view_mode("grid", save=False)
+    app.processEvents(); lib.view.viewport().grab(); out["grid_first_paint"] = _ms(t)
+    t = time.perf_counter()
+    for _ in range(10):
+        sb = lib.view.verticalScrollBar(); sb.setValue(sb.value() + lib.view.viewport().height())
+        app.processEvents(); lib.view.viewport().grab()
+    out["grid_scroll_10_screens"] = _ms(t)
+    t = time.perf_counter()
+    loader = getattr(theme, "cover_loader", None)
+    if loader:
+        loader().pool.waitForDone(30000)
+    app.processEvents(); lib.view.viewport().grab()
+    out["covers_settled_after_scroll"] = _ms(t)
+    out["peak_rss_mb"] = _rss()
+    win.close()
+    return out
+
+
+STEPS = {"db": step_db, "gui": step_gui, "export": step_export, "covers": step_covers}
 
 if __name__ == "__main__":
     if sys.argv[1] == "gen":

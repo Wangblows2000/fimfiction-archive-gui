@@ -33,7 +33,10 @@ CONTROL_H = 32          # buttons, inputs, combos
 FONT = {"base": 13, "small": 11, "caption": 12, "h3": 15, "h2": 18, "h1": 22}
 COVER_RATIO = 1.42      # height / width used for all cover thumbnails
 
-_cover_cache: "Dict[tuple, QtGui.QPixmap]" = {}
+from collections import OrderedDict
+_cover_cache: "OrderedDict[tuple, QtGui.QPixmap]" = OrderedDict()   # LRU, bounded by bytes
+_cover_bytes = [0]
+COVER_CACHE_BYTES = 96 * 1024 * 1024
 _current: Dict[str, str] = dict(LIGHT)
 _theme: Dict[str, object] = {"id": "fimfiction-light", "builtin": True}
 
@@ -62,6 +65,7 @@ def apply_theme_dict(t) -> None:
     _current["top_hover"] = _themes.mix(_current["top"], _current["top_text"], 0.14)
     _current["top_icon"] = _themes.mix(_current["top_text"], _current["top"], 0.15)
     _cover_cache.clear()
+    _cover_bytes[0] = 0
     _logo_cache.clear()
 
 
@@ -355,36 +359,131 @@ def placeholder_cover(title: str, w: int, h: int) -> QtGui.QPixmap:
     return pm
 
 
-def cover_pixmap(path: str, title: str, w: int, h: int, crop: bool = True) -> QtGui.QPixmap:
+def _cover_image(path: str, w: int, h: int, crop: bool) -> QtGui.QImage:
+    """Decode a cover at (about) the size it is shown, crop it and round the corners.  Thread-safe (QImage only),
+    and fast for big JPEGs: QImageReader decodes straight to the reduced size."""
+    W, H = w * 2, h * 2
+    rd = QtGui.QImageReader(path)
+    rd.setAutoTransform(True)
+    sz = rd.size()
+    if sz.isValid() and sz.width() > 0 and sz.height() > 0:
+        f = (max if crop else min)(W / sz.width(), H / sz.height())
+        if f < 1.0:
+            rd.setScaledSize(QtCore.QSize(max(1, round(sz.width() * f)), max(1, round(sz.height() * f))))
+    img = rd.read()
+    if img.isNull():
+        return img
+    mode = Qt.KeepAspectRatioByExpanding if crop else Qt.KeepAspectRatio
+    sc = img.scaled(W, H, mode, Qt.SmoothTransformation)
+    out = QtGui.QImage(W, H, QtGui.QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QtGui.QPainter(out)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    clip = QtGui.QPainterPath()
+    clip.addRoundedRect(QtCore.QRectF(0, 0, W, H), 8, 8)
+    p.setClipPath(clip)
+    p.drawImage((W - sc.width()) // 2, (H - sc.height()) // 2, sc)
+    p.end()
+    return out
+
+
+def _cache_put(key, pm: QtGui.QPixmap) -> None:
+    old = _cover_cache.pop(key, None)
+    if old is not None:
+        _cover_bytes[0] -= old.width() * old.height() * 4
+    _cover_cache[key] = pm
+    _cover_bytes[0] += pm.width() * pm.height() * 4
+    while _cover_bytes[0] > COVER_CACHE_BYTES and len(_cover_cache) > 1:
+        _, ev = _cover_cache.popitem(last=False)
+        _cover_bytes[0] -= ev.width() * ev.height() * 4
+
+
+class _CoverLoader(QtCore.QObject):
+    """Decodes covers on a small thread pool; `ready` fires (throttled) so views repaint."""
+    ready = QtCore.Signal()
+    _done = QtCore.Signal(object, object)
+
+    def __init__(self):
+        super().__init__()
+        self.pool = QtCore.QThreadPool()
+        self.pool.setMaxThreadCount(max(1, min(4, QtCore.QThread.idealThreadCount() - 1)))
+        self.pending = set()
+        self._done.connect(self._finish)
+        self._timer = QtCore.QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self.ready.emit)
+
+    def request(self, key, path, w, h, crop):
+        if key in self.pending:
+            return
+        self.pending.add(key)
+        loader = self
+
+        class Job(QtCore.QRunnable):
+            def run(self):
+                try:
+                    img = _cover_image(path, w, h, crop)
+                except Exception:
+                    img = QtGui.QImage()
+                loader._done.emit(key, img)
+        self.pool.start(Job())
+
+    def _finish(self, key, img):
+        self.pending.discard(key)
+        if img.isNull():
+            pm = placeholder_cover(key[4] or "", key[2], key[3])
+        else:
+            pm = QtGui.QPixmap.fromImage(img)
+            pm.setDevicePixelRatio(2.0)
+        _cache_put(key[:4] + (key[5],), pm)
+        if not self._timer.isActive():
+            self._timer.start()
+
+
+_loader = []
+
+
+def cover_loader() -> _CoverLoader:
+    if not _loader:
+        _loader.append(_CoverLoader())
+    return _loader[0]
+
+
+def cover_pixmap(path: str, title: str, w: int, h: int, crop: bool = True, async_: bool = False) -> QtGui.QPixmap:
+    """Rounded, cropped cover thumbnail (cached).  With async_=True a missing cover is decoded in the background:
+    the title placeholder is returned now and cover_loader().ready fires when the real one is in the cache."""
     key = (path, title if not path else "", w, h, crop)
     pm = _cover_cache.get(key)
     if pm is not None:
+        _cover_cache.move_to_end(key)
         return pm
-    src = QtGui.QPixmap(path) if path and os.path.isfile(path) else QtGui.QPixmap()
-    if src.isNull():
+    if not path or not os.path.isfile(path):
+        pm = placeholder_cover(title, w, h)
+        _cache_put(key, pm)
+        return pm
+    if async_:
+        cover_loader().request((path, "", w, h, title, crop), path, w, h, crop)
+        ph = ("", title, w, h, crop)
+        pm = _cover_cache.get(ph)
+        if pm is None:
+            pm = placeholder_cover(title, w, h)
+            _cache_put(ph, pm)
+        return pm
+    img = _cover_image(path, w, h, crop)
+    if img.isNull():
         pm = placeholder_cover(title, w, h)
     else:
-        mode = Qt.KeepAspectRatioByExpanding if crop else Qt.KeepAspectRatio
-        sc = src.scaled(w * 2, h * 2, mode, Qt.SmoothTransformation)
-        pm = QtGui.QPixmap(w * 2, h * 2)
-        pm.fill(Qt.transparent)
-        p = QtGui.QPainter(pm)
-        p.setRenderHint(QtGui.QPainter.Antialiasing)
-        path_ = QtGui.QPainterPath()
-        path_.addRoundedRect(QtCore.QRectF(0, 0, w * 2, h * 2), 8, 8)
-        p.setClipPath(path_)
-        p.drawPixmap((w * 2 - sc.width()) // 2, (h * 2 - sc.height()) // 2, sc)
-        p.end()
+        pm = QtGui.QPixmap.fromImage(img)
         pm.setDevicePixelRatio(2.0)
-    if len(_cover_cache) > 3000:
-        _cover_cache.clear()
-    _cover_cache[key] = pm
+    _cache_put(key, pm)
     return pm
 
 
 def invalidate_cover(path: str) -> None:
     for k in [k for k in _cover_cache if k[0] == path]:
-        del _cover_cache[k]
+        pm = _cover_cache.pop(k)
+        _cover_bytes[0] -= pm.width() * pm.height() * 4
 
 
 def human_words(n: int) -> str:

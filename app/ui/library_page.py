@@ -90,7 +90,7 @@ class CardDelegate(QtWidgets.QStyledItemDelegate):
     # ------------------------------------------------------------ helpers
     def _cover(self, s, w, h):
         cover = os.path.join(self.root_fn(), s["cover_path"]) if s.get("cover_path") else ""
-        return theme.cover_pixmap(cover, s.get("title", ""), w, h)
+        return theme.cover_pixmap(cover, s.get("title", ""), w, h, async_=True)
 
     @staticmethod
     def _font(base, px=None, bold=False, family=None):
@@ -669,6 +669,7 @@ class StoryListView(QtWidgets.QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setStyleSheet("QListView { background: transparent; border: none; }")
         self._press = None
+        theme.cover_loader().ready.connect(self.viewport().update)     # covers decoded in the background
 
     def set_mode(self, mode: str):
         if mode == "grid":
