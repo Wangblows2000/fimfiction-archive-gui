@@ -187,3 +187,21 @@ def test_exported_reader_themes(th, tmp_path):
             r = subprocess.run(["node", "-e", "require(%r).parse(require('fs').readFileSync(%r,'utf8'),{ecmaVersion:%d})"
                                 % (acorn, str(js), ver)], capture_output=True, text=True)
             assert r.returncode == 0, (name, r.stderr)
+
+
+def test_dreamcast_themes(th, tmp_path):
+    from app.export import dreamcast
+    from app.settings import Settings
+    tid = th.import_package(EXAMPLE)[0]
+    s = Settings(str(tmp_path / "s.json"))
+    s.data["theme"] = tid
+    fag = tmp_path / "FAG"
+    fag.mkdir()
+    ids = dreamcast.write_themes(s, str(fag))
+    lines = (fag / "THEMES.TXT").read_text("utf-8").splitlines()
+    assert lines[0] == "default\t" + tid and ids[:2] == ["fimfiction-light", "fimfiction-dark"]
+    rows = [l.split("\t") for l in lines[1:]]
+    assert all(len(r) == 17 and all(len(c) == 6 for c in r[2:16]) for r in rows)   # what fagread.c parses
+    k = ids.index(tid)
+    assert rows[k][16] == "1" and (fag / "T" / ("%02d.RAW" % k)).stat().st_size == 640 * 480 * 2
+    assert rows[0][16] == "0" and not (fag / "T" / "00.RAW").exists()
