@@ -48,15 +48,20 @@ reader and an experimental bootable Sega Dreamcast disc.
 
 | Platform | File | Status |
 |---|---|---|
-| Windows 10 / 11 (x64) | `FAG.exe` | **Stable**, tested under Wine only, not on real Windows |
+| Windows 10 / 11 (x64) | `FAG.exe` | **Stable**. Tested here under Wine; the project owner reports it works on a real Windows PC¹ |
 | Windows 7 SP1 / 8 / 8.1 (x64) | `FAG_Legacy.exe` | **Stable**, tested under Wine only |
 | Linux x86-64 (glibc 2.39+) | `FAG-linux-x86_64`, `FAG-x86_64.AppImage` | **Stable** |
 | Android 5.0+ | `FAG-Reader.apk` | **Unverified** on devices: built, linted and tested on the JVM (29 tests), never run on a phone or emulator |
 | Exported HTML library | `index.html` | **Stable** in Chromium; the legacy no-JavaScript pages were checked in Dillo, NetSurf, lynx and links |
 | MS-DOS / FreeDOS | `DOS/` in an export | **Experimental**, tested in DOSBox |
-| Sega Dreamcast | bootable `.cdi` | **Experimental**, tested in the Flycast emulator only, never on a console |
+| Sega Dreamcast | bootable `.cdi` | **Experimental**. Tested here in the Flycast emulator; the project owner reports it works on a real Dreamcast console¹ |
 | macOS | none | Not built. Running from source may work, but has not been tested |
 | Windows XP | none | Not supported ([why](docs/COMPATIBILITY.md#windows-toolchains)) |
+
+¹ Reported by the project owner after the 2.0.2 build, on their own real hardware: a Windows PC and a Dreamcast
+console. These reports did not come from the release tests, and the details (Windows version, which `.exe`,
+which disc medium on the Dreamcast, which features were tried) were not recorded. Everything else in this table was tested as described in
+[docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
 Details for each target are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
@@ -177,7 +182,8 @@ checked on a real Android system. Details are in [android/README.md](android/REA
 * The reader has a library with covers, collections, search, chapters, bookmarks, text sizes and up to 16 themes
   from the desktop.
 * Progress and the theme are saved to the VMU.
-* Tested in the Flycast emulator only. It has never run on a real console or a burned CD-R.
+* Tested here in the Flycast emulator. The project owner reports it works on a real console (details not
+  recorded; see the note under [Supported platforms](#supported-platforms)).
 * See [dreamcast/README.md](dreamcast/README.md).
 
 ![Dreamcast reader in Flycast](docs/screenshots/dreamcast/flycast-reader-midnight.png)
@@ -209,9 +215,11 @@ checked on a real Android system. Details are in [android/README.md](android/REA
 * **Live Fimfiction was not reachable from the build machine.** Cloudflare challenged every request, so parsing is
   verified against a faithful local mock and not the live site. If the site's markup changes, indexing may need an
   update.
-* **Windows builds were tested under Wine, not on real Windows.**
+* **The release tests ran the Windows builds under Wine only.** The project owner reports FAG works on a real
+  Windows PC; the Windows version and `.exe` were not recorded.
 * **The Android app has never run on a device or emulator.** See [above](#android-application).
-* **The Dreamcast reader was tested in Flycast only.**
+* **The release tests ran the Dreamcast reader in Flycast only.** The project owner reports it works on a real
+  console; the disc medium and console revision were not recorded.
   - Self-boot CD-Rs do not boot on every console revision.
   - The reader shows no images inside stories and no bold or italic text.
   - CJK text shows as boxes.

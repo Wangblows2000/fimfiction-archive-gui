@@ -22,7 +22,7 @@ have not been checked.
 |---|---|
 | Desktop, modern (Windows 10/11, Linux) | Python 3.12 or 3.13 (64-bit), the packages in `requirements.txt` (PySide6 6.8, requests, beautifulsoup4, certifi, pycdlib, PyInstaller, pytest) |
 | Desktop, legacy (Windows 7 SP1 / 8 / 8.1) | Python **3.8.10** x64, `requirements-legacy.txt` (PySide2 5.15.2.1, PyInstaller 5.13.2) |
-| Linux AppImage | `appimagetool` on `PATH`; FUSE 2 to run the result |
+| Linux AppImage | `appimagetool` on `PATH` (or its path in `APPIMAGETOOL`); FUSE 2 to run the result |
 | Android | JDK 17 or newer (built with JDK 21), Gradle 8.x (built with 8.14.3; no wrapper is checked in), Android SDK platform 34 and build-tools 34 |
 | Dreamcast reader | KallistiOS and its SH-4 toolchain; `mkdcdisc` (prebuilt copies for Linux x86-64 and Windows x64 are bundled in `assets/dreamcast/bin/`) |
 | DOS pager | NASM 2.x (only to rebuild `assets/dos/PAGER.COM`) |

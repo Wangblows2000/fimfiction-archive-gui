@@ -7,7 +7,7 @@ test was actually run for 2.0.2. Everything else is stated as a requirement or a
 
 | Build | Runs on | Tested on |
 |---|---|---|
-| `FAG.exe` | Windows 10 and 11, x64 | Wine 11 on Linux (self-test, smoke run against the mock server, screenshots). **Not on real Windows.** |
+| `FAG.exe` | Windows 10 and 11, x64 | Wine 11 on Linux (self-test, smoke run against the mock server, screenshots). Not tested on real Windows here; the project owner reports FAG works on a real Windows PC (version and `.exe` not recorded) |
 | `FAG_Legacy.exe` | Windows 7 SP1, 8 and 8.1, x64 | Wine 11 (self-test, smoke run). **Not on real Windows 7/8.** |
 | `FAG-linux-x86_64`, `FAG-x86_64.AppImage` | x86-64 Linux with glibc 2.39+ (Ubuntu 24.04+, Debian 13, Fedora 40+, Arch); the AppImage also needs FUSE 2 | Ubuntu 24.04 container under Xvfb |
 | From source | Any OS with Python 3.8+ and PySide6 (or PySide2) | Linux, Python 3.13 / PySide6 6.12 (full test suite) |
@@ -49,7 +49,7 @@ API 24.
 | Modern HTML (`index.html`, `read.html`) | Current browsers; ES3-compatible script for old ones (Firefox ESR 52 / Chrome 49 on XP, Android browsers) | Chromium (Playwright): theme selector, persistence across pages, no script errors; the script parses as ES3 (acorn) |
 | Legacy static HTML (`legacy/`) | No JavaScript needed: IE4+/Netscape on Windows 9x, text browsers | Dillo 3 and NetSurf 3 render the themed pages; lynx and links read them. **Not tested in a real IE4 or Netscape.** |
 | DOS (`DOS/`) | MS-DOS 2+, FreeDOS | DOSBox 0.74 (`READ.BAT`, `PAGER.COM`) |
-| Dreamcast `.cdi` (experimental) | Stock Dreamcast, self-boot CD-R | Flycast (libretro core in RetroArch) only. **Never on real hardware or a burned disc.** |
+| Dreamcast `.cdi` (experimental) | Stock Dreamcast, self-boot CD-R | Flycast (libretro core in RetroArch) here. The project owner reports it works on a real console (disc medium and console revision not recorded) |
 
 ## Fimfiction
 

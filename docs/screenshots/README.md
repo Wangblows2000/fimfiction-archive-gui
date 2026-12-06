@@ -18,7 +18,7 @@ archiver.
 | Folder | Images |
 |---|---|
 | `linux/` | `desktop-library-grid`, `-detailed`, `-compact`, `desktop-story-preview`, `desktop-downloader-queue` (the real download run), `desktop-reading-dashboard`, `desktop-reader`, `desktop-reader-midnight-library`, `desktop-theme-midnight-library`, `desktop-theme-dark`, `desktop-export-centre`, `html-reader-index-midnight`, `html-reader-story-midnight` (Chromium), `html-reader-netsurf-legacy` (NetSurf) |
-| `windows/` | `windows-library`: `FAG.exe` under Wine 11 on a copy of the same library |
+| `windows/` | `windows-library`, `windows-reading`: `FAG.exe` under Wine 11 on a copy of the same library. Wine substitutes fonts, so some button labels are cut short; this is how it looked under Wine, not on real Windows |
 | `android/` | `phone-library`, `phone-story-details`: the library imported as a `.fagz` (`RealLibraryShotTest`) |
 | `dreamcast/` | `flycast-library-midnight`, `flycast-reader-midnight`: a `.cdi` of the library in Flycast |
 | `dos/` | `dosbox-reading`: *My Little Dashie* in `PAGER.COM`, DOSBox 0.74 |
@@ -33,6 +33,7 @@ same Cloudflare check. Theme-preview images show the built-in sample page. Demo 
   `desktop-author-collection`, `desktop-automatic-collections`, `desktop-settings-appearance`,
   `desktop-theme-editor-logos`, `html-reader-index-dark`, `html-reader-story-dark`, `html-reader-legacy-*`,
   `html-reader-dillo-*` and `html-reader-netsurf-story`.
+* `windows/`: `windows-legacy-midnight-demo` (`FAG_Legacy.exe` under Wine with the Midnight Library theme).
 * `android/`: every image not listed above.
 * `dreamcast/`: every image not listed above.
 * `dos/`: every image not listed above.

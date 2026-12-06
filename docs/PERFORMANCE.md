@@ -111,8 +111,11 @@ opened. "about the same" means inside the noise band described above.
     this, and import is about 2× faster.
   * *Opening a story in the reader* (+1–2 ms on about 10 ms). This is inside the noise band for a step this short,
     and the code it runs is the same apart from the faster parser.
-  * *Reading dashboard at 10,000 stories* (224 → 272 ms in the session run). The dashboard code did not change, the
-    other three sizes are equal or faster, and repeated runs are given below__DASH__
+  * *Reading dashboard at 10,000 stories* (224 → 272 ms in the session run). The dashboard code did not change, and
+    the other three sizes are equal or faster. Five more interleaved runs of the full GUI step confirmed a small
+    slowdown: median 239 ms (2.0.1) against 274 ms (2.0.2), with single runs from 208 to 317 ms. When only the
+    dashboard was profiled after the same preceding steps, both versions took the same time (2.0.1: 217–286 ms;
+    2.0.2: 234–310 ms; 6 runs each). The cause was not found. It is under 0.1 s and is accepted for this release.
 * **Cover grid memory** is about 12 % higher, because decoded covers stay in their cache, bounded at 96 MB.
 
 ## What changed, and why it is faster

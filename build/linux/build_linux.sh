@@ -8,4 +8,4 @@ rm -rf /tmp/AppDir && mkdir -p /tmp/AppDir/usr/bin
 cp dist-linux/FAG-linux-x86_64 /tmp/AppDir/usr/bin/fimfiction-archive
 cp build/linux/AppRun build/linux/fimfiction-archive.desktop /tmp/AppDir/ && chmod +x /tmp/AppDir/AppRun
 cp assets/icons/app.png /tmp/AppDir/fimfiction-archive.png
-ARCH=x86_64 appimagetool /tmp/AppDir dist-linux/FAG-x86_64.AppImage
+ARCH=x86_64 "${APPIMAGETOOL:-appimagetool}" /tmp/AppDir dist-linux/FAG-x86_64.AppImage

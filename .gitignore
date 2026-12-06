@@ -13,3 +13,6 @@ android/build/
 android/app/build/
 android/local.properties
 android/core/build/
+
+# PyInstaller work folder written by build/linux/build_linux.sh
+/build/FimfictionArchive/

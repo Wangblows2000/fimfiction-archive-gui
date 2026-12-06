@@ -31,15 +31,15 @@ This run found two bugs, both fixed in 2.0.2 (see the CHANGELOG):
 
 | Area | How | Result |
 |---|---|---|
-| Desktop app, Python test suite | `pytest tests/` under Xvfb/offscreen, Python 3.13, PySide6 6.12 | __PYTEST__ |
-| Windows modern `FAG.exe` | Wine 11: `--selftest`, smoke run against the mock server, screenshot | __WIN__ |
-| Windows legacy `FAG_Legacy.exe` (Python 3.8 / PySide2) | Wine 11: `--selftest`, smoke run, screenshot | __WINL__ |
-| Linux binary and AppImage | `--selftest` and smoke run under Xvfb | __LINUX__ |
+| Desktop app, Python test suite | `pytest tests/` under Xvfb/offscreen, Python 3.13, PySide6 6.12 | 46/46 passed |
+| Windows modern `FAG.exe` | Wine 11: `--selftest`, smoke run against the mock server, screenshot | self-test passed; smoke: 10 of 11 mock stories downloaded (story 108 is broken on both sources by design), 4 folders, 1 nested, 0 log errors; real-library screenshot |
+| Windows legacy `FAG_Legacy.exe` (Python 3.8 / PySide2) | Wine 11: `--selftest`, smoke run, screenshot | self-test passed (Python 3.8.10, OpenSSL 1.1.1k, PySide2); smoke: same result as `FAG.exe`; Midnight Library screenshot |
+| Linux binary and AppImage | `--selftest` and smoke run under Xvfb | both self-tests passed; binary smoke: 10 of 11 mock stories, 4 folders (1 nested), 0 log errors |
 | Android | Gradle: 16 core JUnit + 13 Robolectric tests, `lintRelease`, `apksigner verify`, `aapt2 dump badging` | 29/29 passed, lint 0 errors, signature valid |
 | Exported HTML reader | Chromium (Playwright), acorn ES3 parse | passed |
 | Legacy no-JS HTML | Dillo 3.0.5, NetSurf 3, lynx, links | rendered and themed; no real IE4/Netscape |
 | DOS export | DOSBox 0.74 | passed (screenshots in `docs/screenshots/dos/`) |
-| Dreamcast `.cdi` | Flycast (libretro core, RetroArch 1.18, Xvfb, scripted input) | passed in the emulator; never on hardware |
+| Dreamcast `.cdi` | Flycast (libretro core, RetroArch 1.18, Xvfb, scripted input) | passed in the emulator; owner reports it works on a real console (not tested here) |
 | Performance | `tools/bench.py`, 1k / 10k / 25k / 50k stories, v2.0.1 vs 2.0.2 | see [PERFORMANCE.md](PERFORMANCE.md) |
 
 ## Desktop test suite
@@ -102,7 +102,7 @@ This run found two bugs, both fixed in 2.0.2 (see the CHANGELOG):
   - A theme exported by Android imports on desktop.
   - Android CSS is byte-identical to the desktop's.
 
-Result: __PYTEST_DETAIL__
+Result: **46 passed, 0 failed** in 168 s (24 backend, 11 GUI, 11 theme tests), run on the final 2.0.2 source.
 
 ## Theme testing (spec checklist)
 
@@ -197,7 +197,21 @@ read as a held button; the 2.0.1 build behaves the same, so the theme tests avoi
 
 ## Windows and Linux builds
 
-__BUILDS__
+All four were built from the final 2.0.2 source on 2026-12-06 and then tested as packaged files.
+
+| File | Built with | Size | Self-test | Smoke run (mock group, 60 s) |
+|---|---|---|---|---|
+| `FAG.exe` | PyInstaller, Python 3.12 (Windows) under Wine 11 | 185 MB | passed: OpenSSL 3.0.15, SQLite JSON1, export ZIP/ISO/CDI, QtWebEngine | 10/11 stories, 4 folders (1 nested), 0 errors |
+| `FAG_Legacy.exe` | PyInstaller, Python 3.8.10, PySide2 (Windows) under Wine 11 | 131 MB | passed: OpenSSL 1.1.1k, same checks | 10/11 stories, 4 folders (1 nested), 0 errors |
+| `FAG-linux-x86_64` | PyInstaller, Python 3.13, PySide6 6.12 | 241 MB | passed: OpenSSL 3.5, same checks | 10/11 stories, 4 folders (1 nested), 0 errors |
+| `FAG-x86_64.AppImage` | the binary above plus `appimagetool` | 240 MB | passed (run with `--appimage-extract-and-run`, no FUSE in the container) | not run separately; it contains the same binary |
+
+The eleventh mock story (108) is broken on both the mock Fimfiction and the mock fimfetch on purpose; it must
+fail, and it did. `FAG.exe` also ran on a copy of the real 15-story library and drew every cover
+(`docs/screenshots/windows/windows-library.png`).
+
+**Under Wine only.** Wine is not Windows. Font substitution clips some button labels in the Wine screenshots.
+Nothing was run on real Windows 7, 8, 10 or 11, or on Windows 9x.
 
 ## Release integrity
 
@@ -212,13 +226,19 @@ __BUILDS__
 * The repository was checked for private data: no e-mail addresses, cookies, tokens or local paths in tracked
   files.
 
+## Reports from outside the build environment
+
+After the 2.0.2 build, the project owner reported that FAG works on real hardware: on a Windows PC and on a
+Dreamcast console. This report did not come from the tests above, and its details were not recorded: the Windows
+version, which `.exe`, the disc medium used on the Dreamcast, and which features were tried. The table below lists what the release process itself did not test.
+
 ## Not tested, and why
 
 | What | Why |
 |---|---|
-| Real Windows 7/8/10/11 | No Windows machine; Wine only |
+| Real Windows 7/8/10/11 | No Windows machine here; Wine only. The owner reports it works on a real Windows PC (above) |
 | Android device or emulator | No KVM in the build environment |
-| Real Dreamcast, burned CD-R | No hardware |
+| Real Dreamcast, burned CD-R | No hardware here. The owner reports it works on a real console (above) |
 | Real IE4/Netscape/Windows 9x | Not available; Dillo and NetSurf are the closest no-JavaScript browsers tested |
 | macOS | No macOS machine; no build made |
 | Live fimfiction.net | Cloudflare challenges every request from this environment |

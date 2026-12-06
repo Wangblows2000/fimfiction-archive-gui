@@ -68,7 +68,8 @@ button, so the list jumps several rows. The v2.0.1 reader behaves the same in th
 harness, not the reader. The theme tests use moves that clamp at the end of a list, so they don't depend on it.
 
 ## Known limitations
-* Never run on real Dreamcast hardware or a burned CD-R; only in Flycast. Self-boot CD-Rs do not boot on every console revision.
+* Tested here only in Flycast. The project owner reports that it works on a real Dreamcast console; the disc medium
+  and console revision were not recorded. Self-boot CD-Rs do not boot on every console revision.
 * No images inside stories; only covers are shown. No bold, italic or other inline styles.
 * CJK and other scripts outside the font show as boxes.
 * One disc only: about 650 MB, which FAG checks before exporting. Multi-disc Dreamcast sets are not implemented.

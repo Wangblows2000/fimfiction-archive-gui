@@ -69,8 +69,9 @@ Measured with `tools/bench.py` on the same machine before and after. Details are
   2.4–2.5× faster at every library size.
 - Importing an archive is about 2× faster from 10,000 stories up, even though it now verifies every checksum.
   For small archives (1,000 stories) it is about 1.3× slower than 2.0.1, because of that verification.
-- Not faster: opening a story in the reader (about 10 ms either way) and the Reading dashboard (within the
-  noise of the measurement).
+- Not faster: opening a story in the reader (about 10 ms either way). The Reading dashboard was about 35 ms
+  slower at 10,000 stories in repeated runs (median 239 → 274 ms) and equal or faster at the other sizes; the cause
+  was not found (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
 
 ### Fixed
 - **Security: Import archive could write outside the library.** The desktop import did not check the paths
