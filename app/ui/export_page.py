@@ -100,6 +100,11 @@ class ExportPage(QtWidgets.QWidget):
             cb.toggled.connect(lambda *_: self.refresh_estimate())
             self.reader_boxes[k] = cb
             rbox.addWidget(cb)
+        self.theme_note = QtWidgets.QLabel()
+        self.theme_note.setObjectName("Muted")
+        self.theme_note.setWordWrap(True)
+        rbox.addWidget(self.theme_note)
+        self._update_theme_note()
         rw = QtWidgets.QWidget()
         rw.setLayout(rbox)
         rbox.setContentsMargins(0, 0, 0, 0)
@@ -163,6 +168,7 @@ class ExportPage(QtWidgets.QWidget):
 
     def showEvent(self, e):
         super().showEvent(e)
+        self._update_theme_note()                   # themes may have changed in the editor
         if getattr(self, "_stale", True):
             QtCore.QTimer.singleShot(0, self.refresh_estimate)
 
@@ -228,6 +234,17 @@ class ExportPage(QtWidgets.QWidget):
             return shutil.disk_usage(p or "/").free
         except OSError:
             return -1
+
+    def _update_theme_note(self):
+        """HTML readers carry every installed theme (themes/), with the current app theme as the default."""
+        try:
+            from ...export.themepack import selected_themes
+            lst, default = selected_themes(self.ctx.settings)
+            name = next((t.get("name") for t in lst if t["id"] == default), default)
+            self.theme_note.setText("HTML readers include %d theme%s (default: %s), switchable in the reader; "
+                                    "Dreamcast discs include them too." % (len(lst), "" if len(lst) == 1 else "s", name))
+        except Exception:
+            self.theme_note.setText("")
 
     def refresh_estimate(self):
         if not self.isVisible():        # computed when the page is opened, not at start-up

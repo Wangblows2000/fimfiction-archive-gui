@@ -24,14 +24,16 @@ class StoryModel(QtCore.QAbstractListModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.stories: List[Dict[str, Any]] = []
+        self._n = 0
 
     def set_stories(self, stories):
         self.beginResetModel()
         self.stories = stories
+        self._n = len(stories)          # Qt asks for rowCount once per item while laying out a view
         self.endResetModel()
 
-    def rowCount(self, parent=QtCore.QModelIndex()):
-        return 0 if parent.isValid() else len(self.stories)
+    def rowCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else self._n
 
     def data(self, idx, role=Qt.DisplayRole):
         if not idx.isValid():

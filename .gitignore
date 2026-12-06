@@ -3,11 +3,11 @@ dist-linux/
 __pycache__/
 *.pyc
 .pytest_cache/
-stories/
-database/
-settings/
-logs/
-backups/
+/stories/
+/database/
+/settings/
+/logs/
+/backups/
 android/.gradle/
 android/build/
 android/app/build/
