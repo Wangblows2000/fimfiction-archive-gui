@@ -597,8 +597,13 @@ class DownloaderPage(QtWidgets.QWidget):
         self.disc_panel.setVisible(True)
         from ..metadata.parser import classify_url
         for url in listings:
-            if classify_url(url)[0] == "group":
+            kind = classify_url(url)[0]
+            if kind == "group":
                 self.ctx.manager.start_group(self._abs(url), download=False)
+            elif kind == "author":
+                self.ctx.manager.start_author(self._abs(url), download=False)
+            elif kind == "group_folder":
+                self.ctx.manager.start_group_folder(self._abs(url), download=False)
             else:
                 self.ctx.manager.start_index(self._abs(url), download=False)
         if stories:

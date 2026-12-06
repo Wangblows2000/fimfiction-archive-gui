@@ -91,6 +91,9 @@ def classify_url(url: str) -> Tuple[str, Optional[int]]:
     m = GROUP.search(path)
     if m:
         return "group", int(m.group(1))
+    m = re.match(r"^/user/(\d+)(?:/[^/]+)?(?:/(?:stories|profile|about))?/?$", path)
+    if m:
+        return "author", int(m.group(1))
     m = BOOKSHELF.search(path)
     if m:
         return "bookshelf", int(m.group(1))
@@ -801,3 +804,28 @@ def parse_folder_meta(html: str, page_url: str) -> Dict[str, Any]:
         subs.append({"id": fid, "name": _text(a), "url": full.split("?")[0].split("#")[0]})
     d["subfolders"] = subs
     return d
+
+
+def parse_author(html: str, page_url: str, uid: int) -> Dict[str, Any]:
+    s = soup_of(html)
+    name = ""
+    mt = s.find("meta", attrs={"property": "og:title"})
+    if mt and (mt.get("content") or "").strip():
+        name = mt["content"].strip()
+    name = name or page_title(s)
+    name = re.sub(r"\s*[-|\u2013]\s*(FiMFiction(\.net)?|Fimfiction)\s*$", "", name, flags=re.I)
+    name = re.sub(r"^(User|Profile)\s*[:\-]\s*", "", name).strip()
+    a: Dict[str, Any] = {"id": uid, "name": name}
+    raw = html.replace("\\/", "/")
+    mm = re.search(r"(?:https?:)?//[\w.-]*fimfiction\.net/user/[^\s\"'()<>/]*-%d-(?:256|512|128|full)" % uid, raw)
+    if mm:
+        a["avatar_url"] = urljoin(page_url, mm.group(0))
+    else:
+        for img in s.find_all("img"):
+            src = urljoin(page_url, _img_src(img))
+            if re.search(r"/(user|avatars?)/[^/]*-?%d-" % uid, src):
+                a["avatar_url"] = src
+                break
+    bio = _first_bbcode(s, [".user-bio", ".bio", ".user-page-header .bbcode", ".user_description", ".bbcode"])
+    a["description_html"] = sanitize_html(bio, page_url)
+    return a

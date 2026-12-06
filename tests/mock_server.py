@@ -204,7 +204,16 @@ class Handler(BaseHTTPRequestHandler):
 <ul class="story-card-list">%s</ul></main></body></html>""" % card(story(103))).encode())
         if re.match(r"^/group/1/folder/4/[^/]+/?$", u.path):
             return self._send(200, b"<!DOCTYPE html><html><head><title>Empty Folder</title></head><body><main><h1 class='folder-title'>Empty Folder</h1><ul class='story-card-list'></ul></main></body></html>")
-        if u.path.startswith("/images/group") or u.path.startswith("/camo"):
+        if re.match(r"^/user/900(?:/Author0)?/?$", u.path):
+            return self._send(200, b"""<!DOCTYPE html><html><head><title>Author0 - FiMFiction.net</title></head><body>
+<a href="/user/900/Author0">Author0</a><img src="/images/user/av-900-256"><div class="bio"><p>I write.</p></div></body></html>""")
+        if re.match(r"^/user/900/Author0/stories/?$", u.path):
+            page = int(q.get("page", ["1"])[0])
+            ids = [102, 105, 101] if page == 1 else [108, 111]
+            pag = '<div class="page_list"><a href="?page=2">2</a></div>' if page == 1 else '<div class="page_list"><a href="?page=1">1</a></div>'
+            return self._send(200, ("""<!DOCTYPE html><html><head><title>Author0's stories</title></head><body><main>
+<ul class="story-card-list">%s</ul>%s</main></body></html>""" % ("".join(card(story(i)) for i in ids), pag)).encode())
+        if u.path.startswith("/images/group") or u.path.startswith("/camo") or u.path.startswith("/images/user"):
             return self._send(200, _png(200, 120, len(u.path)), "image/png")
         m = re.match(r"^/group/1/folder/2/[^/]+(?:/page/(\d+))?/?$", u.path)
         if m:

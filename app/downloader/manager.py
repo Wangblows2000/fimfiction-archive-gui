@@ -13,7 +13,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 
 from ..database.db import Database
 from ..metadata import parser
-from .engine import FolderIndexer, GroupIndexer, StoryDownloader
+from .engine import AuthorIndexer, FolderIndexer, GroupIndexer, StoryDownloader
 from .http import Cancelled, FetchError, HttpClient
 
 log = logging.getLogger(__name__)
@@ -27,6 +27,7 @@ class DownloadManager:
         self.downloader = StoryDownloader(db, client, settings)
         self.indexer = FolderIndexer(db, client)
         self.group_indexer = GroupIndexer(db, client, settings)
+        self.author_indexer = AuthorIndexer(db, client, settings)
         self._listeners: List[Callable[[str, Dict[str, Any]], None]] = []
         self._lock = threading.RLock()
         self._cv = threading.Condition(self._lock)
@@ -103,7 +104,7 @@ class DownloadManager:
             kind, ident = parser.classify_url(tok)
             if kind == "story" and ident:
                 stories.append(ident)
-            elif kind in ("group_folder", "bookshelf", "listing", "group"):
+            elif kind in ("group_folder", "bookshelf", "listing", "group", "author"):
                 listings.append(tok)
             else:
                 bad.append(tok)
@@ -122,6 +123,10 @@ class DownloadManager:
             elif kind == "group":
                 url = tok if tok.startswith("http") else self.client.base_url + "/" + tok.lstrip("/")
                 self.start_group(url)
+                out["folders"] += 1
+            elif kind == "author":
+                url = tok if tok.startswith("http") else self.client.base_url + "/" + tok.lstrip("/")
+                self.start_author(url)
                 out["folders"] += 1
             elif kind == "group_folder":
                 url = tok if tok.startswith("http") else self.client.base_url + "/" + tok.lstrip("/")
@@ -455,6 +460,49 @@ class DownloadManager:
                 excl += 1
         info.update(queued_new=new, excluded=excl, already=already)
         self._emit("index", **info)
+
+    def start_author(self, url: str, download: bool = True, new_only: bool = False) -> threading.Thread:
+        """Index every story by one author (all pages), then queue (all or only not-yet-archived)."""
+        cancel = threading.Event()
+        key = -int(time.time() * 1000)
+        self._index_cancel[key] = cancel
+        info = {"key": key, "url": url, "state": "indexing", "pages": 0, "found": 0, "title": "", "error": "", "author": True}
+        self.index_jobs[key] = info
+        self._emit("index", **info)
+
+        def run():
+            try:
+                def on_page(page_url, n_pages, n_found):
+                    info.update(pages=n_pages, found=n_found)
+                    self._emit("index", **info)
+
+                def on_stories(stories):
+                    self._emit("discovered", key=key, url=url, ids=[s["id"] for s in stories], download=download)
+                    self._emit("library_changed")
+                res = self.author_indexer.index(url, cancel, on_page=on_page, on_stories=on_stories)
+                info.update(state="done", title=res["title"], found=len(res["story_ids"]), pages=res["pages"],
+                            folder_id=res["folder_id"])
+                if download:
+                    ids = res["story_ids"]
+                    if new_only:
+                        ids = [i for i in ids if not self.downloader.is_complete(i)]
+                    self._queue_many(ids, info)
+            except Cancelled:
+                info.update(state="stopped")
+            except FetchError as e:
+                info.update(state="failed", error=e.user_message())
+                if e.code == "challenge":
+                    self._emit("challenge", url=url)
+            except Exception as e:
+                log.exception("Author indexing failed")
+                info.update(state="failed", error=str(e))
+            finally:
+                self._index_cancel.pop(key, None)
+                self._emit("index", **info)
+                self._emit("library_changed")
+        t = threading.Thread(target=run, name="author-indexer", daemon=True)
+        t.start()
+        return t
 
     def start_group_folder(self, url: str, download: bool = True) -> threading.Thread:
         """A single group folder: indexed (with its sub-folders) under its own group."""

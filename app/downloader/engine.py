@@ -12,6 +12,7 @@ deleted on start-up by the recovery module.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import threading
@@ -50,7 +51,8 @@ class FolderIndexer:
     def index(self, url: str, cancel: Optional[threading.Event] = None, job_id: Optional[int] = None,
               on_page: Optional[Callable[[str, int, int], None]] = None,
               on_stories: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
-              holder: Optional[Dict[str, Any]] = None) -> IndexResult:
+              holder: Optional[Dict[str, Any]] = None, accept=None, folder_kind: str = "fimfiction",
+              folder_title: str = "") -> IndexResult:
         res = IndexResult()
         cursor = {}
         if job_id is not None:
@@ -92,7 +94,7 @@ class FolderIndexer:
             if not title:
                 title = data["title"]
                 if res.folder_id is None:
-                    res.folder_id = self._ensure_folder(url, title or "Imported folder")
+                    res.folder_id = self._ensure_folder(url, folder_title or title or "Imported folder", folder_kind)
                     self.db.update_job(job_id, folder_id=res.folder_id)
                 try:   # folder description, artwork and sub-folders (group folders)
                     fm = parser.parse_folder_meta(text, final)
@@ -103,7 +105,7 @@ class FolderIndexer:
                                                               "story_total": fm.get("story_total")})
                 except Exception:
                     log.exception("folder metadata parse failed")
-            new = [s for s in data["stories"] if s["id"] not in found_set]
+            new = [s for s in data["stories"] if s["id"] not in found_set and (accept is None or accept(s))]
             with self.db.transaction() as c:
                 for s in new:
                     sid = s.pop("id")
@@ -143,11 +145,54 @@ class FolderIndexer:
                 _sleep(2 ** i * (5 if e.code == "rate_limited" else 1), cancel)
         raise FetchError("network", url)
 
-    def _ensure_folder(self, url: str, title: str) -> int:
+    def _ensure_folder(self, url: str, title: str, kind: str = "fimfiction") -> int:
         fid = self.db.folder_by_source(parser.normalize_url(url))
         if fid is None:
-            fid = self.db.create_folder(title, kind="fimfiction", source_url=parser.normalize_url(url))
+            fid = self.db.create_folder(title, kind=kind, source_url=parser.normalize_url(url))
         return fid
+
+
+class AuthorIndexer:
+    """Every story authored by one Fimfiction user (stable user id), all pages."""
+
+    def __init__(self, db: Database, client: HttpClient, settings):
+        self.db = db
+        self.client = client
+        self.settings = settings
+        self.folders = FolderIndexer(db, client)
+
+    def index(self, url: str, cancel=None, on_page=None, on_stories=None, holder=None) -> Dict[str, Any]:
+        m = re.search(r"/user/(\d+)", urlsplit(url).path)
+        if not m:
+            raise FetchError("invalid", "not a Fimfiction user URL: %s" % url)
+        uid = int(m.group(1))
+        text, final = self.client.get_text(self.client.base_url + "/user/%d" % uid, cancel)
+        fm = re.search(r"/user/(\d+)/([^/?#]+)", urlsplit(final).path)
+        if not fm or int(fm.group(1)) != uid:
+            # some sites do not redirect: find this user's canonical slug on the page
+            fm = re.search(r"/user/%d/([^/\"'?#<>]+)" % uid, text)
+            slug = fm.group(1) if fm else "user"
+        else:
+            slug = fm.group(2)
+        a = parser.parse_author(text, final, uid)
+        rel = "_authors/%d" % uid
+        a["avatar_path"] = GroupIndexer(self.db, self.client, self.settings).cache_image(a.get("avatar_url", ""), rel, cancel)
+        a["url"] = self.client.base_url + "/user/%d/%s" % (uid, slug)
+        a["date_indexed"] = now_iso()
+        self.db.upsert_author(uid, a)
+        stories_url = a["url"] + "/stories"
+
+        def mine(s):          # only stories actually authored by this user
+            au = s.get("author_url") or ""
+            am = re.search(r"/user/(\d+)", au)
+            return (int(am.group(1)) == uid) if am else True
+        res = self.folders.index(stories_url, cancel, on_page=on_page, on_stories=on_stories, holder=holder,
+                                 accept=mine, folder_kind="author", folder_title=a.get("name") or slug)
+        self.db.update_folder(res.folder_id, {"name": a.get("name") or slug})
+        with self.db.transaction() as c:
+            c.execute("UPDATE folders SET author_id=? WHERE id=?", (uid, res.folder_id))
+        return {"author_id": uid, "folder_id": res.folder_id, "story_ids": res.story_ids, "pages": len(res.pages),
+                "title": a.get("name") or slug}
 
 
 class GroupIndexer:

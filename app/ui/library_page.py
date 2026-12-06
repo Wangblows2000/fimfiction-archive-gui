@@ -966,7 +966,16 @@ class LibraryPage(QtWidgets.QWidget):
                 if f.get("group_id") not in gids:
                     item(g, f["name"], ("folder", f["id"]), "cloud-folder", f["count"], c["link"])
         g = group("My folders")
-        uf = [f for f in folders if f["kind"] != "fimfiction" and not f.get("group_id")]
+        af = [f for f in folders if f["kind"] == "author"]
+        if af:
+            ga = group("Authors")
+            root_ = self.settings.stories_dir()
+            for f in af:
+                ai = item(ga, f["name"], ("folder", f["id"]), "user", f["count"], c["link"])
+                au = self.db.get_author(f["author_id"]) if f.get("author_id") else None
+                if au and au.get("avatar_path") and os.path.isfile(os.path.join(root_, au["avatar_path"])):
+                    ai.setIcon(0, QtGui.QIcon(QtGui.QPixmap(os.path.join(root_, au["avatar_path"]))))
+        uf = [f for f in folders if f["kind"] not in ("fimfiction", "author") and not f.get("group_id")]
         by_parent: Dict[Optional[int], List[dict]] = {}
         ids = {f["id"] for f in uf}
         for f in uf:
@@ -1235,7 +1244,12 @@ class LibraryPage(QtWidgets.QWidget):
                 if other["id"] != fid and other["kind"] != "fimfiction":
                     mv.addAction(other["name"], lambda o=other["id"]: self._reparent(fid, o))
         m.addSeparator()
-        if f.get("source_url"):
+        if f["kind"] == "author" and f.get("author_id"):
+            m.addAction(theme.icon("retry"), "Refresh author (find new stories)",
+                        lambda: self.ctx.manager.start_author(self.ctx.client.base_url + "/user/%d" % f["author_id"], download=False))
+            m.addAction(theme.icon("download"), "Download new stories by this author",
+                        lambda: self.ctx.manager.start_author(self.ctx.client.base_url + "/user/%d" % f["author_id"], new_only=True))
+        elif f.get("source_url"):
             m.addAction(theme.icon("retry"), "Check Fimfiction folder for new stories", lambda: self.ctx.manager.start_index(f["source_url"]))
             m.addAction(theme.icon("external"), "Open on Fimfiction", lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(f["source_url"])))
             m.addSeparator()

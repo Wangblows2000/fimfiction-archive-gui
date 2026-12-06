@@ -471,3 +471,23 @@ def test_wrong_group_rejected(env):
     with pytest.raises(FetchError):
         gi.index(env["base"] + "/group/77/nothing")   # mock serves no such group -> error, nothing stored
     assert env["db"].get_group(77) is None
+
+
+def test_author_archiving(env):
+    from app.metadata.parser import classify_url
+    assert classify_url("https://www.fimfiction.net/user/57465/Orthoros") == ("author", 57465)
+    mgr, db = env["mgr"], env["db"]
+    mgr.start()
+    mgr.start_author(env["base"] + "/user/900/Author0", download=True, new_only=True).join(60)
+    wait_idle(mgr)
+    a = db.get_author(900)
+    assert a["name"] == "Author0" and a["avatar_path"]
+    f = [x for x in db.list_folders() if x["kind"] == "author"][0]
+    ids = set(db.folder_story_ids(f["id"]))
+    assert ids == {102, 105, 108, 111}            # both pages, and story 101 by someone else excluded
+    assert db.get_story(102)["dl_state"] == "done" and db.get_story(101) is None   # not this author's
+    # refresh: no duplicates, nothing re-downloaded
+    mgr.start_author(env["base"] + "/user/900", download=True, new_only=True).join(60)
+    wait_idle(mgr)
+    assert len([x for x in db.list_folders() if x["kind"] == "author"]) == 1
+    assert len([r for r in mock_server.State.requests if r.startswith("/story/download/102/")]) == 1
