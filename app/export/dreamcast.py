@@ -112,6 +112,10 @@ def convert_story(html_bytes: bytes, cps: set):
     for i, art in enumerate(arts, 1):
         for bad in art.find_all(["script", "style"]):
             bad.decompose()
+        for a in art.find_all("a"):          # the export's per-chapter "View Online" link is web-only
+            if re.match(r"^\s*view\s+(online|on fimfiction)\s*$", a.get_text(" ", strip=True), re.I):
+                par = a.find_parent(["p", "div", "header"])
+                (par if par is not None and par.get_text(" ", strip=True) == a.get_text(" ", strip=True) else a).decompose()
         hd = art.find(["h1", "h2", "h3"])
         title = re.sub(r"^\d+\.\s+", "", hd.get_text(" ", strip=True)) if hd else "Chapter %d" % i
         if hd is not None:
