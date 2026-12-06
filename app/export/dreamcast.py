@@ -7,6 +7,7 @@ Builds a self-booting MIL-CD image in DiscJuggler (.cdi) format containing the F
   /FAG/S/nnnnn.TXT  chapter-marked plain text (UTF-8)     /FAG/S/nnnnn.IDX  chapter byte offsets
   /FAG/C/nnnnn.RAW  96x136 RGB565 cover                   /FAG/F16|F20|F26.FNT bitmap fonts
   /FAG/LICENSES.TXT font licence
+  /FAG/THEMES.TXT   themes (palette per theme, default)  /FAG/T/nn.RAW 640x480 RGB565 reader background
 
 The disc image itself is produced by mkdcdisc (bundled on Linux; on Windows place mkdcdisc.exe next
 to FAG.exe or on PATH).  Original story files are only read.
@@ -34,7 +35,7 @@ from . import archive
 
 LABEL = "EXPERIMENTAL — SEGA DREAMCAST"
 CD_CAPACITY = 650 * 1000 * 1000           # usable data on a 700 MB self-boot CD-R (MIL-CD, 2 sessions)
-READER_OVERHEAD = 2 * 1000 * 1000
+READER_OVERHEAD = 8 * 1000 * 1000          # reader, fonts and up to 16 theme backgrounds (614 KB each)
 
 
 def asset(*p: str) -> str:
@@ -162,6 +163,87 @@ def _cover_raw(path: str) -> Optional[bytes]:
     return bytes(out)
 
 
+# ------------------------------------------------------------------ themes
+DC_KEYS = ("bg", "panel", "card", "text", "muted", "link", "top", "top_text", "select", "border")
+
+
+def _raw565(img) -> bytes:
+    from ..qt import QtGui
+    img = img.convertToFormat(QtGui.QImage.Format_RGB16)
+    out = bytearray()
+    for y in range(img.height()):
+        line = img.constScanLine(y) if hasattr(img, "constScanLine") else img.scanLine(y)
+        out += bytes(line)[:img.width() * 2]
+    return bytes(out)
+
+
+def _theme_background(t: Dict[str, Any], path: str) -> Optional[bytes]:
+    """640x480 RGB565 reader background: image (size/position/opacity), overlay and the semi-transparent reading
+    column composited in advance - the console reader only copies it."""
+    try:
+        from ..qt import QtGui, QtCore, Qt
+    except Exception:
+        return None
+    from .. import themes
+    r = themes.reader_settings(t)
+    src = QtGui.QImage(path)
+    if src.isNull():
+        return None
+    W, H = 640, 480
+    out = QtGui.QImage(W, H, QtGui.QImage.Format_RGB32)
+    out.fill(QtGui.QColor(r["bg"]))
+    p = QtGui.QPainter(out)
+    p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+    p.setOpacity(float(r.get("bg_opacity", 1.0)))
+    size = r.get("bg_size", "cover")
+    if size == "tile" or r.get("bg_repeat"):
+        p.drawTiledPixmap(0, 0, W, H, QtGui.QPixmap.fromImage(src))
+    else:
+        mode = {"cover": Qt.KeepAspectRatioByExpanding, "contain": Qt.KeepAspectRatio}.get(size, Qt.IgnoreAspectRatio)
+        img = src.scaled(W, H, mode, Qt.SmoothTransformation)
+        pos = r.get("bg_position", "center")
+        x = {"left": 0, "right": W - img.width()}.get(pos, (W - img.width()) // 2)
+        y = {"top": 0, "bottom": H - img.height()}.get(pos, (H - img.height()) // 2)
+        p.drawImage(x, y, img)
+    if float(r.get("overlay_opacity") or 0) > 0:
+        p.setOpacity(float(r["overlay_opacity"]))
+        p.fillRect(0, 0, W, H, QtGui.QColor(r.get("overlay", "#000000")))
+    p.setOpacity(float(r.get("page_opacity", 1.0)))
+    p.fillRect(QtCore.QRect(40, 42, W - 80, H - 42), QtGui.QColor(r.get("page_bg") or r["bg"]))
+    p.end()
+    return _raw565(out)
+
+
+def write_themes(settings, fag: str) -> List[str]:
+    """/FAG/THEMES.TXT + /FAG/T/nn.RAW from the installed themes (max 16); the app theme is the default."""
+    from .. import themes
+    from .themepack import selected_themes
+    lst, default = selected_themes(settings)
+    lst = lst[:16]
+    if default not in [t["id"] for t in lst]:
+        default = lst[0]["id"]
+    lines, names = ["default\t%s" % default], []
+    for n, t in enumerate(lst):
+        c, r = themes.app_colors(t), themes.reader_settings(t)
+        page = themes.mix(r["bg"], r.get("page_bg") or r["bg"], float(r.get("page_opacity", 1.0)))
+        cols = [c[k] for k in DC_KEYS] + [page, r["fg"], c["accent"], c["accent_text"]]
+        has_bg = 0
+        bgp = themes.asset_path(t, r.get("bg_image", ""))
+        if bgp:
+            raw = _theme_background(t, bgp)
+            if raw:
+                os.makedirs(os.path.join(fag, "T"), exist_ok=True)
+                with open(os.path.join(fag, "T", "%02d.RAW" % n), "wb") as f:
+                    f.write(raw)
+                has_bg = 1
+        name = re.sub(r"[\t\r\n]", " ", t.get("name") or t["id"])[:46]
+        lines.append("\t".join([t["id"][:39], name] + [x.lstrip("#") for x in cols] + [str(has_bg)]))
+        names.append(t["id"])
+    with open(os.path.join(fag, "THEMES.TXT"), "wb") as f:
+        f.write(("\n".join(lines) + "\n").encode("utf-8"))
+    return names
+
+
 # ------------------------------------------------------------------ export
 def estimate(db, settings, sel) -> int:
     return READER_OVERHEAD + int(archive.estimate(db, settings, sel) * 0.6) + 26200 * len(sel["story_ids"])
@@ -232,6 +314,7 @@ def build(db, settings, sel: Dict[str, Any], out_path: str, title: str = "FAG Re
     for s in (16, 20, 26):
         shutil.copyfile(asset("F%d.FNT" % s), os.path.join(fag, "F%d.FNT" % s))
     shutil.copyfile(asset("LICENSES.TXT"), os.path.join(fag, "LICENSES.TXT"))
+    write_themes(settings, fag)
     # manifest with checksums of every file on the disc's /FAG tree
     for dp, _, fs in os.walk(fag):
         for fn in sorted(fs):

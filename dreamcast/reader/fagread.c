@@ -33,21 +33,62 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 
 /* ------------------------------------------------------------------ colours (RGB565) */
 #define RGB(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
-static uint16_t C_BG, C_PANEL, C_CARD, C_TEXT, C_MUTED, C_LINK, C_NAVY, C_NAVYTXT, C_SEL, C_BORDER, C_PAPER, C_INK;
-static int theme_dark = 0;
+static uint16_t C_BG, C_PANEL, C_CARD, C_TEXT, C_MUTED, C_LINK, C_NAVY, C_NAVYTXT, C_SEL, C_BORDER, C_PAPER, C_INK,
+                C_ACCENT, C_ACCENTTXT, C_TOPLINE;
+
+/* Themes: /FAG/THEMES.TXT (written by FAG from the desktop themes), one per line:
+ *   id <TAB> name <TAB> 14 colours as RRGGBB (bg panel card text muted link top top_text select border paper ink
+ *   accent accent_text) <TAB> has_background
+ * plus "default<TAB>id".  T/nn.RAW is a 640x480 RGB565 reader background (opacity, overlay and the reading column
+ * already composited).  Two built-in themes are used when the disc has no THEMES.TXT (older exports). */
+static uint16_t blend(uint16_t a, uint16_t b, int t);
+#define MAXTHEMES 16
+typedef struct { char id[40], name[48]; uint16_t c[14]; int has_bg; } theme_t;
+static theme_t themes[MAXTHEMES];
+static int nthemes = 0, cur_theme = 0;
+static uint16_t *bgimg = NULL;           /* reader background of the current theme, or NULL */
+
+static uint16_t hexcol(const char *h) {
+    unsigned v = (unsigned)strtoul(h, NULL, 16);
+    return RGB((v >> 16) & 255, (v >> 8) & 255, v & 255);
+}
+
+static void builtin_themes(void) {
+    static const char *b[2][16] = {
+        {"sepia", "Sepia (built-in)", "ece6db", "f8f5ee", "fdfbf7", "333333", "7d7466", "3b68af", "3b5480", "f4f1ea",
+         "dde7f5", "d6cdbd", "f4ecd8", "433422", "3b68af", "ffffff"},
+        {"dark", "Dark (built-in)", "1f2226", "272b30", "2c3036", "e3e0da", "9c978d", "7fa7e6", "3b5480", "f4f1ea",
+         "2f4466", "41474f", "1b1d20", "d6d2ca", "7fa7e6", "ffffff"}};
+    for (int k = 0; k < 2; k++) {
+        theme_t *t = &themes[nthemes++];
+        memset(t, 0, sizeof(*t));
+        strcpy(t->id, b[k][0]); strcpy(t->name, b[k][1]);
+        for (int i = 0; i < 14; i++) t->c[i] = hexcol(b[k][2 + i]);
+    }
+}
 
 static void set_theme(void) {
-    C_NAVY = RGB(0x3b, 0x54, 0x80); C_NAVYTXT = RGB(0xf4, 0xf1, 0xea); C_LINK = RGB(0x3b, 0x68, 0xaf);
-    if (!theme_dark) {
-        C_BG = RGB(0xec, 0xe6, 0xdb); C_PANEL = RGB(0xf8, 0xf5, 0xee); C_CARD = RGB(0xfd, 0xfb, 0xf7);
-        C_TEXT = RGB(0x33, 0x33, 0x33); C_MUTED = RGB(0x7d, 0x74, 0x66); C_SEL = RGB(0xdd, 0xe7, 0xf5);
-        C_BORDER = RGB(0xd6, 0xcd, 0xbd); C_PAPER = RGB(0xf4, 0xec, 0xd8); C_INK = RGB(0x43, 0x34, 0x22);
-    } else {
-        C_BG = RGB(0x1f, 0x22, 0x26); C_PANEL = RGB(0x27, 0x2b, 0x30); C_CARD = RGB(0x2c, 0x30, 0x36);
-        C_TEXT = RGB(0xe3, 0xe0, 0xda); C_MUTED = RGB(0x9c, 0x97, 0x8d); C_SEL = RGB(0x2f, 0x44, 0x66);
-        C_BORDER = RGB(0x41, 0x47, 0x4f); C_PAPER = RGB(0x1b, 0x1d, 0x20); C_INK = RGB(0xd6, 0xd2, 0xca);
-        C_LINK = RGB(0x7f, 0xa7, 0xe6);
+    theme_t *t = &themes[cur_theme];
+    C_BG = t->c[0]; C_PANEL = t->c[1]; C_CARD = t->c[2]; C_TEXT = t->c[3]; C_MUTED = t->c[4]; C_LINK = t->c[5];
+    C_NAVY = t->c[6]; C_NAVYTXT = t->c[7]; C_SEL = t->c[8]; C_BORDER = t->c[9]; C_PAPER = t->c[10]; C_INK = t->c[11];
+    C_ACCENT = t->c[12]; C_ACCENTTXT = t->c[13];
+    C_TOPLINE = blend(C_NAVY, 0, 70);
+    if (bgimg) { free(bgimg); bgimg = NULL; }
+    if (t->has_bg) {
+        char path[64];
+        snprintf(path, sizeof(path), "/cd/FAG/T/%02d.RAW", cur_theme);
+        file_t fd = fs_open(path, O_RDONLY);
+        if (fd >= 0) {
+            bgimg = memalign(32, 640 * 480 * 2);
+            if (bgimg && fs_read(fd, bgimg, 640 * 480 * 2) != 640 * 480 * 2) { free(bgimg); bgimg = NULL; }
+            fs_close(fd);
+        }
     }
+}
+
+static int find_theme(const char *id) {
+    for (int i = 0; i < nthemes; i++) if (!strcmp(themes[i].id, id)) return i;
+    return -1;
 }
 
 static uint16_t *back;   /* 640x480 back buffer in main RAM */
@@ -70,6 +111,12 @@ static void fill(int x, int y, int w, int h, uint16_t c) {
 
 static void frame(int x, int y, int w, int h, uint16_t c) {
     fill(x, y, w, 1, c); fill(x, y + h - 1, w, 1, c); fill(x, y, 1, h, c); fill(x + w - 1, y, 1, h, c);
+}
+
+/* reader page background: the theme image when it has one, else the paper colour */
+static void paper(int x, int y, int w, int h) {
+    if (!bgimg) { fill(x, y, w, h, C_PAPER); return; }
+    for (int j = y; j < y + h && j < H; j++) memcpy(back + j * W + x, bgimg + j * W + x, w * 2);
 }
 
 static uint16_t blend(uint16_t a, uint16_t b, int t) { /* t 0..255 : a->b */
@@ -206,6 +253,30 @@ static int split_tabs(char *line, char **out, int max) {
     return n;
 }
 
+static void load_themes(void) {
+    size_t len;
+    char *txt = read_all(ROOT "THEMES.TXT", &len);
+    char def[40] = "";
+    if (txt) {
+        char *save = NULL;
+        for (char *line = strtok_r(txt, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            char *f[20];
+            int n = split_tabs(line, f, 20);
+            if (n == 2 && !strcmp(f[0], "default")) { strncpy(def, f[1], sizeof(def) - 1); continue; }
+            if (n < 17 || nthemes >= MAXTHEMES) continue;
+            theme_t *t = &themes[nthemes++];
+            memset(t, 0, sizeof(*t));
+            strncpy(t->id, f[0], sizeof(t->id) - 1);
+            strncpy(t->name, f[1], sizeof(t->name) - 1);
+            for (int k = 0; k < 14; k++) t->c[k] = hexcol(f[2 + k]);
+            t->has_bg = atoi(f[16]);
+        }
+        free(txt);
+    }
+    if (nthemes == 0) builtin_themes();
+    cur_theme = def[0] && find_theme(def) >= 0 ? find_theme(def) : 0;
+}
+
 static void load_library(void) {
     char *b = read_all(ROOT "LIBRARY.TXT", NULL);
     if (!b) return;
@@ -304,9 +375,19 @@ static void load_saves(void) {
         if (vmu_pkg_parse(data, size, &pkg) == 0 && pkg.data_len >= 4) {
             int n;
             memcpy(&n, pkg.data, 4);
-            if (n > 0 && n <= MAXSAVE && pkg.data_len >= 4 + n * (int)sizeof(save_t)) {
+            if (n >= 0 && n <= MAXSAVE && pkg.data_len >= 4 + n * (int)sizeof(save_t)) {
                 memcpy(saves, pkg.data + 4, n * sizeof(save_t));
                 nsaves = n;
+                /* optional trailer (2.0.2): "FTH1", theme id[40], text size */
+                const uint8_t *tr = pkg.data + 4 + n * sizeof(save_t);
+                if (pkg.data_len >= 4 + n * (int)sizeof(save_t) + 48 && !memcmp(tr, "FTH1", 4)) {
+                    char id[41];
+                    memcpy(id, tr + 4, 40); id[40] = 0;
+                    int k = find_theme(id), ts;
+                    memcpy(&ts, tr + 44, 4);
+                    if (k >= 0) { cur_theme = k; set_theme(); }
+                    if (ts >= 0 && ts <= 2) text_size = ts;
+                }
             }
         }
         free(data);
@@ -316,15 +397,20 @@ static void load_saves(void) {
 static void write_saves(void) {
     maple_device_t *d = vmu();
     if (!d) { save_ok = 0; return; }
-    uint8_t buf[4 + MAXSAVE * sizeof(save_t)];
+    uint8_t buf[4 + MAXSAVE * sizeof(save_t) + 48];
     memcpy(buf, &nsaves, 4);
     memcpy(buf + 4, saves, nsaves * sizeof(save_t));
+    uint8_t *tr = buf + 4 + nsaves * sizeof(save_t);
+    memcpy(tr, "FTH1", 4);
+    memset(tr + 4, 0, 40);
+    strncpy((char *)tr + 4, themes[cur_theme].id, 39);
+    memcpy(tr + 44, &text_size, 4);
     vmu_pkg_t pkg;
     memset(&pkg, 0, sizeof(pkg));
     strcpy(pkg.desc_short, "FAG Reader");
     strcpy(pkg.desc_long, "Reading progress and bookmarks");
     strcpy(pkg.app_id, "FAGREAD");
-    pkg.data_len = 4 + nsaves * sizeof(save_t);
+    pkg.data_len = 4 + nsaves * sizeof(save_t) + 48;
     pkg.data = buf;
     uint8_t *out = NULL;
     int outlen = 0;
@@ -367,11 +453,17 @@ static uint32_t poll_buttons(void) {
     }
     uint32_t pressed = held & ~prev_held;
     uint32_t t = now_ms();
-    if (pressed) repeat_at = t + 380;
-    else if ((held & (B_UP | B_DOWN | B_LEFT | B_RIGHT)) && held == prev_held && t >= repeat_at) {
-        pressed = held & (B_UP | B_DOWN | B_LEFT | B_RIGHT);
-        repeat_at = t + 90;
-    }
+    /* auto-repeat for the d-pad: the button must stay down for 380 ms AND for 20 polls in a row, so a slow redraw
+     * (a cover read from the disc) cannot turn one tap into several steps */
+    static int polls = 0;
+    if (pressed) { repeat_at = t + 380; polls = 0; }
+    else if ((held & (B_UP | B_DOWN | B_LEFT | B_RIGHT)) && held == prev_held) {
+        if (++polls >= 20 && t >= repeat_at) {
+            pressed = held & (B_UP | B_DOWN | B_LEFT | B_RIGHT);
+            repeat_at = t + 90;
+            polls = 14;
+        }
+    } else polls = 0;
     prev_held = held;
     return pressed;
 }
@@ -389,9 +481,9 @@ static font_t *FL(void) { return &fonts[2]; }
 
 static void topbar(const char *title, const char *right) {
     fill(0, 0, W, 40, C_NAVY);
-    fill(0, 40, W, 2, RGB(0x2a, 0x3d, 0x5e));
-    fill(16, 9, 22, 22, C_LINK);
-    draw_text(FS(), 21, 11, "F", C_NAVYTXT, 0);
+    fill(0, 40, W, 2, C_TOPLINE);
+    fill(16, 9, 22, 22, C_ACCENT);
+    draw_text(FS(), 21, 11, "F", C_ACCENTTXT, 0);
     draw_text(FM(), 46, 9, title, C_NAVYTXT, 400);
     if (right) draw_text(FS(), W - 16 - text_w(FS(), right, -1), 13, right, C_NAVYTXT, 0);
 }
@@ -403,8 +495,8 @@ static void hints(const char **pairs, int n) {
     int x = 14;
     for (int i = 0; i < n; i += 2) {
         int bw = text_w(FS(), pairs[i], -1) + 12;
-        fill(x, H - 27, bw, 20, C_LINK);
-        draw_text(FS(), x + 6, H - 26, pairs[i], RGB(255, 255, 255), 0);
+        fill(x, H - 27, bw, 20, C_ACCENT);
+        draw_text(FS(), x + 6, H - 26, pairs[i], C_ACCENTTXT, 0);
         x += bw + 5;
         x = draw_text(FS(), x, H - 26, pairs[i + 1], C_MUTED, 0) + 14;
     }
@@ -422,15 +514,19 @@ static void draw_cover(int x, int y, story_t *s) {
     char path[64];
     if (s->cover) {
         snprintf(path, sizeof(path), ROOT "C/%05d.RAW", s->index);
-        file_t fd = fs_open(path, O_RDONLY);
-        if (fd >= 0) {
-            static uint16_t px[96 * 136];
-            if (fs_read(fd, px, sizeof(px)) == (ssize_t)sizeof(px)) {
-                for (int j = 0; j < 136; j++) memcpy(back + (y + j) * W + x, px + j * 96, 96 * 2);
+        static uint16_t px[96 * 136];
+        static int cached = -1;                      /* index of the cover in px (disc reads are slow) */
+        if (cached != s->index) {
+            cached = -1;
+            file_t fd = fs_open(path, O_RDONLY);
+            if (fd >= 0) {
+                if (fs_read(fd, px, sizeof(px)) == (ssize_t)sizeof(px)) cached = s->index;
                 fs_close(fd);
-                return;
             }
-            fs_close(fd);
+        }
+        if (cached == s->index) {
+            for (int j = 0; j < 136; j++) memcpy(back + (y + j) * W + x, px + j * 96, 96 * 2);
+            return;
         }
     }
     fill(x, y, 96, 136, C_PANEL);                    /* neutral fallback: title on parchment */
@@ -527,6 +623,7 @@ static int load_chapter(story_t *s, int ci, int width) {
 }
 
 static void library_screen(void);
+static void theme_screen(void);
 
 static void reader(story_t *s) {
     load_chapters(s);
@@ -548,7 +645,7 @@ static void reader(story_t *s) {
             if (page < 0) page = 0;
             reload = 0;
         }
-        fill(0, 0, W, H, C_PAPER);
+        paper(0, 0, W, H);
         topbar(s->title, NULL);
         int y = top;
         int first = page * lines_per_page;
@@ -567,15 +664,15 @@ static void reader(story_t *s) {
         /* progress footer: chapter progress + overall */
         char foot[128];
         snprintf(foot, sizeof(foot), "Chapter %d/%d  \xc2\xb7  page %d/%d", ci + 1, nchaps, page + 1, npages);
-        fill(0, H - 58, W, 24, C_PAPER);
+        paper(0, H - 58, W, 24);
         draw_text(FS(), mx, H - 56, foot, C_MUTED, 0);
         int pct = (int)(100.0f * (ci + (page + 1.0f) / npages) / nchaps);
         fill(W - mx - 160, H - 48, 160, 5, C_BORDER);
         fill(W - mx - 160, H - 48, 160 * pct / 100, 5, C_LINK);
         if (note[0]) {
             int nw = text_w(FS(), note, -1) + 16;
-            fill(W - mx - nw, H - 82, nw, 22, C_LINK);
-            draw_text(FS(), W - mx - nw + 8, H - 81, note, RGB(255, 255, 255), 0);
+            fill(W - mx - nw, H - 82, nw, 22, C_ACCENT);
+            draw_text(FS(), W - mx - nw + 8, H - 81, note, C_ACCENTTXT, 0);
         }
         static const char *hp[] = {"<>", "Page", "L R", "Chapter", "Y", "Contents", "X", "Mark", "START", "Menu", "B", "Back"};
         hints(hp, 12);
@@ -630,9 +727,9 @@ static void reader(story_t *s) {
                 fill(0, 0, W, H, C_BG);
                 topbar("Reading options", NULL);
                 const char *sizes[] = {"Small", "Medium", "Large"};
-                char o0[48], o1[48], o2[64];
+                char o0[48], o1[80], o2[64];
                 snprintf(o0, sizeof(o0), "Text size:  %s", sizes[text_size]);
-                snprintf(o1, sizeof(o1), "Theme:  %s", theme_dark ? "Dark" : "Sepia");
+                snprintf(o1, sizeof(o1), "Theme:  %s  (%d/%d)", themes[cur_theme].name, cur_theme + 1, nthemes);
                 if (sv->bm_chapter >= 0) snprintf(o2, sizeof(o2), "Go to bookmark (chapter %d, page %d)", sv->bm_chapter + 1, sv->bm_page + 1);
                 else strcpy(o2, "Go to bookmark (none set)");
                 const char *opts[] = {o0, o1, o2, "Back to the library"};
@@ -642,7 +739,7 @@ static void reader(story_t *s) {
                     frame(60, yy - 6, W - 120, 36, C_BORDER);
                     draw_text(FM(), 80, yy, opts[i], C_TEXT, 0);
                 }
-                draw_text(FS(), 80, 280, save_ok ? "Progress is saved to the VMU when you leave a story." : save_msg, C_MUTED, 0);
+                draw_text(FS(), 80, 280, save_ok ? "Progress, theme and text size are saved to the VMU." : save_msg, C_MUTED, 0);
                 static const char *ho[] = {"^v", "Select", "<> A", "Change", "B", "Done"};
                 hints(ho, 6);
                 present();
@@ -651,8 +748,9 @@ static void reader(story_t *s) {
                 if (c & B_DOWN && sel < 3) sel++;
                 if (c & (B_A | B_LEFT | B_RIGHT)) {
                     int d = (c & B_LEFT) ? -1 : 1;
-                    if (sel == 0) { text_size = (text_size + d + 3) % 3; reload = 1; }
-                    if (sel == 1) { theme_dark = !theme_dark; set_theme(); }
+                    if (sel == 0) { text_size = (text_size + d + 3) % 3; reload = 1; write_saves(); }
+                    if (sel == 1 && (c & B_A)) theme_screen();
+                    else if (sel == 1) { cur_theme = (cur_theme + d + nthemes) % nthemes; set_theme(); write_saves(); }
                     if (sel == 2 && sv->bm_chapter >= 0) { ci = sv->bm_chapter; page = sv->bm_page; reload = 1; break; }
                     if (sel == 3) { sv->chapter = ci; sv->page = page; write_saves(); return; }
                 }
@@ -747,6 +845,37 @@ static void folder_screen(void) {
 }
 
 /* ------------------------------------------------------------------ library */
+/* theme chooser (library: B at the top level; reader: START > Theme) */
+static void theme_screen(void) {
+    int sel = cur_theme, orig = cur_theme;
+    for (;;) {
+        fill(0, 0, W, H, C_BG);
+        topbar("Theme", "saved to the VMU");
+        for (int i = 0; i < nthemes && i < 9; i++) {
+            int yy = 56 + i * 42;
+            theme_t *t = &themes[i];
+            fill(40, yy, W - 80, 36, i == sel ? C_SEL : C_CARD);
+            frame(40, yy, W - 80, 36, i == sel ? C_LINK : C_BORDER);
+            for (int k = 0; k < 4; k++) {                 /* swatches: background, top bar, paper, accent */
+                static const int idx[4] = {0, 6, 10, 12};
+                fill(52 + k * 22, yy + 8, 18, 20, t->c[idx[k]]);
+                frame(52 + k * 22, yy + 8, 18, 20, C_BORDER);
+            }
+            draw_text(FM(), 150, yy + 6, t->name, i == cur_theme ? C_LINK : C_TEXT, W - 260);
+            if (t->has_bg) draw_text(FS(), W - 150, yy + 10, "background", C_MUTED, 0);
+        }
+        static const char *ht[] = {"^v", "Preview", "A", "Use", "B", "Cancel"};
+        hints(ht, 6);
+        present();
+        uint32_t c = wait_input();
+        if (c & B_UP && sel > 0) sel--;
+        if (c & B_DOWN && sel + 1 < nthemes && sel < 8) sel++;
+        if (c & (B_UP | B_DOWN)) { cur_theme = sel; set_theme(); }        /* live preview */
+        if (c & B_A) { cur_theme = sel; set_theme(); write_saves(); return; }
+        if (c & B_B) { cur_theme = orig; set_theme(); return; }
+    }
+}
+
 static void library_screen(void) {
     int sel = 0, rows = 7;
     rebuild_view();
@@ -819,8 +948,9 @@ static void library_screen(void) {
             snprintf(by, sizeof(by), "by %s", s->author);
             draw_text(FS(), 416, yy + 4, by, C_MUTED, W - 440);
         }
-        static const char *hl[] = {"^v", "Select", "L R", "Page", "A", "Read", "Y", "Collections", "X", "Sort", "START", "Search"};
-        hints(hl, 12);
+        static const char *hl[] = {"L R", "Page", "A", "Read", "Y", "Collections", "X", "Sort", "START", "Search", "B", "Theme"};
+        static const char *hb[] = {"L R", "Page", "A", "Read", "Y", "Collections", "X", "Sort", "START", "Search", "B", "Back"};
+        hints(cur_folder >= 0 || search[0] ? hb : hl, 12);
         present();
         uint32_t b = wait_input();
         if (b & B_UP && sel > 0) sel--;
@@ -831,7 +961,10 @@ static void library_screen(void) {
         if (b & B_X) { sort_by_author = !sort_by_author; rebuild_view(); }
         if (b & B_Y) { folder_screen(); sel = 0; }
         if (b & B_START) { search_screen(); sel = 0; }
-        if (b & B_B && (cur_folder >= 0 || search[0])) { cur_folder = -1; search[0] = 0; rebuild_view(); sel = 0; }
+        if (b & B_B) {
+            if (cur_folder >= 0 || search[0]) { cur_folder = -1; search[0] = 0; rebuild_view(); sel = 0; }
+            else theme_screen();
+        }
     }
 }
 
@@ -839,6 +972,7 @@ int main(int argc, char **argv) {
     (void)argc; (void)argv;
     vid_set_mode(DM_640x480, PM_RGB565);
     back = memalign(32, W * H * 2);
+    builtin_themes();                       /* until the disc's THEMES.TXT is read */
     set_theme();
     const char *fn[3] = {ROOT "F16.FNT", ROOT "F20.FNT", ROOT "F26.FNT"};
     for (int i = 0; i < 3; i++) {
@@ -852,6 +986,9 @@ int main(int argc, char **argv) {
     topbar("FAG Reader", "EXPERIMENTAL");
     draw_text(FM(), 40, 100, "Loading library\xe2\x80\xa6", C_TEXT, 0);
     present();
+    nthemes = 0;
+    load_themes();
+    set_theme();
     load_library();
     load_saves();
     if (nstories == 0) {

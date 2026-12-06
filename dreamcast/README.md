@@ -44,12 +44,28 @@ What was run here, on the Flycast libretro core (nightly) in RetroArch 1.18 unde
 * selection, paging and sorting;
 * opening a story, page turns, next/previous chapter and the chapter list;
 * bookmarks and the options menu (text sizes, theme);
+* themes (2.0.2): the theme chooser (B in the library, or START > Theme in a story) with live preview; the
+  Midnight Library theme with its reader background; the chosen theme kept on the VMU across a reboot
+  (screenshots in `docs/screenshots/dreamcast/`);
 * the collections tree with nested sub-folders;
 * the search keyboard;
 * progress persisting on the VMU across a reboot;
 * a 1,500-story disc (215 library pages; search, sort and folder filter), with no crash.
 
 CDIs made by both the Linux and the Windows `mkdcdisc` were booted.
+
+## Themes
+FAG writes every installed theme (up to 16) to `/FAG/THEMES.TXT`: the 14 colours the console reader uses
+(background, panels, cards, text, muted text, links, top bar, selection, borders, page, ink, accent) plus a
+640×480 RGB565 page background (`/FAG/T/nn.RAW`) for themes with a background image. Opacity, overlay and
+the reading column are composited on the PC; the Dreamcast only copies the picture. The theme in use in FAG
+is the disc's default. The chosen theme and text size are saved to the VMU with the reading progress (an
+older FAGREAD save still loads; the new fields are appended). Discs made before 2.0.2 have no THEMES.TXT and
+use the built-in Sepia and Dark themes. Logos and fonts from desktop themes are not used on the console.
+
+Test-harness note: in this container's RetroArch/Xvfb setup one scripted d-pad tap is sometimes read as a held
+button, so the list jumps several rows. The v2.0.1 reader behaves the same in that setup, so it comes from the
+harness, not the reader. The theme tests use moves that clamp at the end of a list, so they don't depend on it.
 
 ## Known limitations
 * Never run on real Dreamcast hardware or a burned CD-R; only in Flycast. Self-boot CD-Rs do not boot on every console revision.
