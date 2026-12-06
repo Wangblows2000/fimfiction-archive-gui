@@ -214,6 +214,7 @@ def write_archive(db, settings, sel: Dict[str, Any], dest: str, as_zip: bool = F
     data = library_data(db, sel)
     sink = sink or Sink(dest, as_zip)
     sink.src_root = root
+    sink.settings = settings
     ok = False
     try:
         images: Set[str] = set()

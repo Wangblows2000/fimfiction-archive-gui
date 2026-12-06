@@ -124,3 +124,66 @@ def test_install_examples_once(th, tmp_path):
     s = Settings(str(tmp_path / "s.json"))
     assert th.install_examples(s) == ["midnight-library"]
     assert th.install_examples(s) == []                # never reinstalled over the user's copy
+
+
+class _Sink:
+    """Collects what the reader writers emit, like archive's sink."""
+    def __init__(self):
+        self.files = {}
+
+    def add_bytes(self, data, arc, record=True):
+        assert arc not in self.files, "written twice: " + arc
+        self.files[arc] = data
+
+    def add_file(self, src, arc, record=True):
+        with open(src, "rb") as f:
+            self.add_bytes(f.read(), arc)
+
+
+def test_exported_reader_themes(th, tmp_path):
+    import shutil
+    import subprocess
+    from app.export import readers, themepack
+    from app.settings import Settings
+    tid = th.import_package(EXAMPLE)[0]
+    s = Settings(str(tmp_path / "s.json"))
+    s.data["theme"] = tid
+    root = tmp_path / "src"
+    (root / "Story").mkdir(parents=True)
+    orig = (b'<html><head><title>T</title></head><body><img class="cover" src="https://cdn.example/c.png" />'
+            b'<p>Hello</p></body></html>')
+    (root / "Story" / "story.html").write_bytes(orig)
+    (root / "Story" / "cover.png").write_bytes(b"png")
+    sink = _Sink()
+    sink.src_root = str(root)
+    sink.settings = s
+    data = {"stories": [{"id": 7, "title": "T", "author": "A", "html_path": "Story/story.html",
+                         "cover_path": "Story/cover.png", "tags": [], "words": 1}], "folders": [], "memberships": {}}
+    readers.write_reader("html", sink, data)
+    readers.write_reader("static", sink, data)      # second reader: theme files are not written twice
+    f = sink.files
+    for n in ("themes/themes.js", "themes/theme.js", "themes/%s.css" % tid, "themes/%s/bg.jpg" % tid,
+              "themes/%s/logo.png" % tid, "themes/packages/%s.fagtheme" % tid, "themes/fimfiction-dark.css",
+              "legacy/themes.html", "reader/page.js"):
+        assert n in f, n
+    assert b'FAG_DEFAULT_THEME = "%s"' % tid.encode() in f["themes/themes.js"]
+    assert b'href="themes/%s.css"' % tid.encode() in f["index.html"]
+    read = f["stories/Story/read.html"]
+    assert read.startswith(b'<html class="fagstory">') and b'src="cover.png"' in read
+    assert b"themes/theme.js" in read and "stories/Story/story.html" not in f     # the original is never rewritten
+    assert b'bgcolor="%s"' % th.app_colors(th.get(tid))["bg"].encode() in f["legacy/index.html"]
+    css = f["themes/%s.css" % tid].decode()
+    assert "background-image:url(%s/bg.jpg)" % tid in css and "background:url" not in css.split("#logo")[0]
+    # the package inside the export imports again
+    p = tmp_path / "p.fagtheme"
+    p.write_bytes(f["themes/packages/%s.fagtheme" % tid])
+    assert th.load(th.import_package(str(p))[0])["name"] == th.load(tid)["name"]
+    # ES3 syntax (old browsers) when node + acorn are available
+    acorn = "/opt/node-tools/node_modules/acorn"
+    if shutil.which("node") and os.path.isdir(acorn):
+        for name, ver in (("themes/theme.js", 3), ("themes/themes.js", 3), ("reader/page.js", 3)):
+            js = tmp_path / "x.js"
+            js.write_bytes(f[name])
+            r = subprocess.run(["node", "-e", "require(%r).parse(require('fs').readFileSync(%r,'utf8'),{ecmaVersion:%d})"
+                                % (acorn, str(js), ver)], capture_output=True, text=True)
+            assert r.returncode == 0, (name, r.stderr)

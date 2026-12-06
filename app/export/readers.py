@@ -35,11 +35,20 @@ def write_reader(kind: str, sink, data: Dict[str, Any]) -> None:
 
 # ---------------------------------------------------------------- modern html
 def _html_reader(sink, data):
-    sink.add_bytes(INDEX_HTML.encode("utf-8"), "index.html")
+    from . import themepack
+    default = themepack.write_themes(sink, getattr(sink, "settings", None))
+    sink.add_bytes(INDEX_HTML.replace("{default}", default).encode("utf-8"), "index.html")
     sink.add_bytes(READER_JS.encode("utf-8"), "reader/reader.js")
+    _read_copies(sink, data, default)
+
+
+def _read_copies(sink, data, default):
+    """read.html: a COPY of each story with the reader bar and theme injected; story.html itself stays untouched."""
+    if getattr(sink, "_fag_read_copies", False):
+        return
+    sink._fag_read_copies = True
     sink.add_bytes(READER_CSS.encode("utf-8"), "reader/reader.css")
     sink.add_bytes(PAGE_JS.encode("utf-8"), "reader/page.js")
-    # read.html: a COPY of each story with the reader bar injected; story.html itself stays untouched
     for st in data["stories"]:
         rel = st.get("html_path")
         if not rel:
@@ -48,8 +57,17 @@ def _html_reader(sink, data):
         if src is None:
             continue
         depth = "../" * (rel.count("/") + 1)
-        inj = ('<link rel="stylesheet" href="%sreader/reader.css"><script>var FAG_ID=%d,FAG_ROOT="%s";</script>'
-               '<script src="%sreader/page.js"></script>' % (depth, st["id"], depth, depth)).encode()
+        inj = ('<link rel="stylesheet" href="{d}reader/reader.css"><link rel="stylesheet" id="fagtheme" href="{d}themes/{t}.css">'
+               '<script>var FAG_ID={id},FAG_ROOT="{d}";</script><script src="{d}themes/themes.js"></script>'
+               '<script src="{d}themes/theme.js"></script><script src="{d}reader/page.js"></script>'
+               .format(d=depth, t=default, id=int(st["id"]))).encode()
+        cov = st.get("cover_path") or ""
+        if cov and cov.rsplit("/", 1)[0] == rel.rsplit("/", 1)[0]:
+            # the original page points at the cover on fimfiction.net; the copy uses the archived one (offline)
+            src = re.sub(rb'(<img[^>]*class="cover"[^>]*src=")[^"]*(")',
+                         lambda m: m.group(1) + cov.rsplit("/", 1)[1].encode("utf-8") + m.group(2), src, count=1)
+        # mark the copy so the theme CSS applies even without JavaScript (Dillo, IE3/4 with scripts off, ...)
+        src = re.sub(rb"<html(?![^>]*class=)", b'<html class="fagstory"', src, count=1, flags=re.I)
         low = src.lower()
         i = low.find(b"</head>")
         out = src[:i] + inj + src[i:] if i >= 0 else inj + src
@@ -64,30 +82,57 @@ def _story_bytes(sink, rel):
 
 # ---------------------------------------------------------------- static html
 def _static_reader(sink, data):
+    """HTML 3.2-style pages: readable with no JavaScript or CSS (Windows 9x, IE4+, Netscape, Lynx).  The export's
+    default theme is applied with <body> attributes; browsers with JavaScript can switch themes (themes.html)."""
+    from . import themepack
     e = _html.escape
+    default = themepack.write_themes(sink, getattr(sink, "settings", None))
+    _read_copies(sink, data, default)
+    ent = sink._fag_theme_entries.get(default, {})
+    bg_attr = (' background="../themes/%s"' % ent["legacy_bg"]) if ent.get("legacy_bg") else ""
     stories = sorted(data["stories"], key=lambda s: (s.get("title") or "").lower())
-    head = ('<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
-            '<title>%s</title></head><body bgcolor="#f4ecd8" text="#333333" link="#3b68af" vlink="#29528f">')
+    head = (('<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+            '<title>%s</title><link rel="stylesheet" id="fagtheme" href="../themes/' + default + '.css">'
+            '<script language="JavaScript" src="../themes/themes.js"></script>'
+            '<script language="JavaScript">var FAG_ROOT="../";</script>'
+            '<script language="JavaScript" src="../themes/theme.js"></script></head>'
+            '<body class="legacy" bgcolor="%s" text="%s" link="%s" vlink="%s"%s>')
+            % ("%s", ent.get("bg", "#f4ecd8"), ent.get("text", "#333333"), ent.get("link", "#3b68af"),
+               ent.get("link", "#29528f"), bg_attr))
+    nav = '<p><a href="index.html">All stories</a> | <a href="folders.html">Folders</a> | <a href="themes.html">Themes</a></p>'
+
+    def read_link(s):
+        from urllib.parse import quote
+        return quote("../stories/" + s["html_path"].rsplit("/", 1)[0] + "/read.html")
     rows = []
     for s in stories:
-        rows.append('<tr><td><a href="../stories/%s">%s</a></td><td>%s</td><td>%s</td><td align="right">%s</td><td>%s</td></tr>'
-                    % (e(s["html_path"]), e(s.get("title") or ""), e(s.get("author") or ""), e(s.get("rating") or ""),
+        rows.append('<tr><td><a href="%s">%s</a></td><td>%s</td><td>%s</td><td align="right">%s</td><td>%s</td></tr>'
+                    % (e(read_link(s)), e(s.get("title") or ""), e(s.get("author") or ""), e(s.get("rating") or ""),
                        "{:,}".format(s.get("words") or 0), e(", ".join((s.get("tags") or [])[:6]))))
-    body = (head % "FAG archive") + '<h1>FAG archive</h1><p>%d stories. <a href="folders.html">Folders</a></p>' % len(stories)
+    body = (head % "FAG archive") + '<h1>FAG archive</h1><p>%d stories.</p>%s' % (len(stories), nav)
     body += '<table border="1" cellpadding="3" cellspacing="0"><tr><th>Title</th><th>Author</th><th>Rating</th><th>Words</th><th>Tags</th></tr>'
     body += "\n".join(rows) + "</table></body></html>"
     sink.add_bytes(body.encode("utf-8"), "legacy/index.html")
     by_id = {s["id"]: s for s in data["stories"]}
-    f_out = (head % "Folders") + '<h1>Folders</h1><p><a href="index.html">All stories</a></p><ul>'
+    f_out = (head % "Folders") + '<h1>Folders</h1>%s<ul>' % nav
     for f in data["folders"]:
         mem = [by_id[i] for i in data["memberships"].get(str(f["id"]), []) if i in by_id]
         page = "folder-%d.html" % f["id"]
         f_out += '<li><a href="%s">%s</a> (%d)</li>' % (page, e(f["name"]), len(mem))
-        p = (head % e(f["name"])) + '<h1>%s</h1><p><a href="folders.html">Folders</a></p><ul>' % e(f["name"])
-        p += "".join('<li><a href="../stories/%s">%s</a> by %s</li>' % (e(s["html_path"]), e(s["title"] or ""), e(s.get("author") or ""))
+        p = (head % e(f["name"])) + '<h1>%s</h1>%s<ul>' % (e(f["name"]), nav)
+        p += "".join('<li><a href="%s">%s</a> by %s</li>' % (e(read_link(s)), e(s["title"] or ""), e(s.get("author") or ""))
                      for s in mem)
         sink.add_bytes((p + "</ul></body></html>").encode("utf-8"), "legacy/" + page)
     sink.add_bytes((f_out + "</ul></body></html>").encode("utf-8"), "legacy/folders.html")
+    th = (head % "Themes") + "<h1>Themes</h1>%s" % nav
+    th += ("<p>This archive was exported with the <b>%s</b> theme. With JavaScript switched on you can pick another "
+           "one below; your choice is remembered in a cookie. Without JavaScript the export theme is used.</p><ul>"
+           % e(ent.get("name") or default))
+    for tid, en in sink._fag_theme_entries.items():
+        th += ('<li><a href="index.html" onclick="fagSetTheme(\'%s\'); return true;">%s</a></li>' % (tid, e(en["name"])))
+    th += "</ul><p>Theme files: <a href=\"../themes/packages/\">themes/packages</a> (.fagtheme, importable in FAG on " \
+          "Windows, Linux and Android).</p></body></html>"
+    sink.add_bytes(th.encode("utf-8"), "legacy/themes.html")
 
 
 # ---------------------------------------------------------------------- dos
@@ -138,13 +183,15 @@ def _android(sink, data):
 # ------------------------------------------------------------- web assets
 INDEX_HTML = r"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FAG archive</title><link rel="stylesheet" href="reader/reader.css"></head>
-<body class="lib"><div id="top"><b>FAG archive</b>
+<title>FAG archive</title><link rel="stylesheet" href="reader/reader.css">
+<link rel="stylesheet" id="fagtheme" href="themes/{default}.css">
+<script src="themes/themes.js"></script><script src="themes/theme.js"></script></head>
+<body class="lib"><div id="top"><span id="logo"></span><b>FAG archive</b>
 <input id="q" placeholder="Search titles, authors, tags, characters..." autocomplete="off">
 <select id="sort"><option value="title">Title</option><option value="author">Author</option>
 <option value="words">Words</option><option value="updated">Updated</option><option value="progress">Progress</option></select>
 <select id="rating"><option value="">Any rating</option><option>Everyone</option><option>Teen</option><option>Mature</option></select>
-<span id="count"></span></div>
+<span id="count"></span> <span id="themesel"></span></div>
 <div id="wrap"><div id="side"></div><div id="list"></div></div>
 <noscript><p>JavaScript is off. Open <a href="legacy/index.html">legacy/index.html</a> if it was exported.</p></noscript>
 <script src="library.js"></script><script src="reader/reader.js"></script></body></html>
@@ -171,8 +218,8 @@ margin:0 12px 6px 0;border:1px solid #d6cdbd;border-radius:3px}
 .bar i{display:block;height:5px;background:#3b68af;border-radius:3px}
 #fagbar{position:fixed;top:0;left:0;right:0;background:#3b5480;color:#fff;padding:5px 10px;font:13px Tahoma,sans-serif;z-index:9}
 #fagbar a,#fagbar button{color:#fff;background:none;border:1px solid #6d86b3;border-radius:3px;margin-right:6px;padding:1px 6px;cursor:pointer;text-decoration:none}
-body.story{padding-top:34px}body.story.dark{background:#1b1d20!important;color:#d6d2ca!important}
-body.story.sepia{background:#f4ecd8!important;color:#433422!important}
+body.story{padding-top:34px}#fagbar select{padding:1px 2px;margin-right:6px}
+#top select.th{margin-left:8px}
 @media (max-width:700px){#side{display:none}#top input{width:90%}}
 """
 
@@ -219,22 +266,23 @@ function render(){
  $('list').innerHTML=h.join('');
 }
 $('q').onkeyup=render;$('sort').onchange=render;$('rating').onchange=render;side();render();
+if(window.fagThemeSelect){$('themesel').innerHTML=fagThemeSelect('th');}
 })();
 """
 
 PAGE_JS = r"""
 (function(){
 function st(k,v){try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'null');localStorage.setItem(k,JSON.stringify(v));}catch(e){return null;}}
-var key='fag-pos-'+FAG_ID,prefs=st('fag-prefs')||{size:19,theme:'sepia'};
-function apply(){document.body.style.fontSize=prefs.size+'px';document.body.className='story '+prefs.theme;st('fag-prefs',prefs);}
+var key='fag-pos-'+FAG_ID,prefs=st('fag-prefs')||{size:0};
+function apply(){if(prefs.size){document.body.style.fontSize=prefs.size+'px';}document.body.className='story';st('fag-prefs',prefs);}
+function cur(){var v=parseInt((window.getComputedStyle?getComputedStyle(document.body,null).fontSize:'')||'19',10);return v||19;}
 window.onload=function(){
  var b=document.createElement('div');b.id='fagbar';
  b.innerHTML='<a href="'+FAG_ROOT+'index.html">&#8592; Library</a><button id="fs-">A-</button><button id="fs+">A+</button>'+
-  '<button id="th">Theme</button><button id="bm">Bookmark</button><button id="gb">Go to bookmark</button><span id="pc"></span>';
+  (window.fagThemeSelect?fagThemeSelect('th'):'')+'<button id="bm">Bookmark</button><button id="gb">Go to bookmark</button><span id="pc"></span>';
  document.body.insertBefore(b,document.body.firstChild);apply();
- document.getElementById('fs-').onclick=function(){prefs.size=Math.max(12,prefs.size-1);apply();};
- document.getElementById('fs+').onclick=function(){prefs.size=Math.min(34,prefs.size+1);apply();};
- document.getElementById('th').onclick=function(){prefs.theme={sepia:'dark',dark:'light',light:'sepia'}[prefs.theme]||'sepia';apply();};
+ document.getElementById('fs-').onclick=function(){prefs.size=Math.max(12,(prefs.size||cur())-1);apply();};
+ document.getElementById('fs+').onclick=function(){prefs.size=Math.min(34,(prefs.size||cur())+1);apply();};
  document.getElementById('bm').onclick=function(){st(key+'-bm',frac());alert('Bookmarked');};
  document.getElementById('gb').onclick=function(){var f=st(key+'-bm');if(f!==null)go(f);};
  var p=st(key);if(p)setTimeout(function(){go(p.frac);},50);
