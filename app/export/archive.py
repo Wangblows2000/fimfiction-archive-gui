@@ -150,21 +150,93 @@ def library_data(db, sel: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------- writers
+STORED_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".fagtheme", ".fagz", ".zip", ".epub", ".gz", ".mp3", ".ogg")
+PIPELINE_MAX = 8 * 1024 * 1024       # files up to this size are read and compressed by worker threads
+
+
+def _pack(arc: str, src: Optional[str], data: Optional[bytes]):
+    """Worker: read + sha256 + crc32 + raw deflate (zlib releases the GIL, so this runs in parallel)."""
+    import zlib
+    if data is None:
+        with open(src, "rb") as f:
+            data = f.read()
+    sha = hashlib.sha256(data).hexdigest()
+    crc = zlib.crc32(data) & 0xFFFFFFFF
+    if arc.lower().endswith(STORED_EXT) or len(data) < 64:
+        return len(data), sha, crc, zipfile.ZIP_STORED, data
+    c = zlib.compressobj(6, zlib.DEFLATED, -15)
+    payload = c.compress(data) + c.flush()
+    return len(data), sha, crc, zipfile.ZIP_DEFLATED, payload
+
+
 class Sink:
-    """Destination abstraction: a directory or a streaming zip file."""
+    """Destination abstraction: a directory or a streaming zip file.
+
+    Zip exports compress on all cores: worker threads read, hash and deflate entries; the main thread writes
+    them in submission order (so the archive and manifest are deterministic).  Already-compressed formats
+    are stored.  Files larger than PIPELINE_MAX are streamed as before."""
 
     def __init__(self, dest: str, as_zip: bool):
         self.dest = dest
         self.as_zip = as_zip
         self.files: List[Dict[str, Any]] = []
+        self._pool = None
+        self._pending = None
         if as_zip:
             os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
             self.tmp = dest + ".part"
             self.zf = zipfile.ZipFile(self.tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True)
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+                from collections import deque
+                self._pool = ThreadPoolExecutor(max_workers=max(2, min(8, os.cpu_count() or 2)))
+                self._pending = deque()
+            except Exception:                       # pragma: no cover - no threads available
+                self._pool = None
         else:
             os.makedirs(dest, exist_ok=True)
 
+    # ---- zip pipeline
+    def _submit(self, arc: str, src: Optional[str], data: Optional[bytes], record: bool) -> None:
+        self._pending.append((arc, record, self._pool.submit(_pack, arc, src, data)))
+        while len(self._pending) > 64:
+            self._drain_one()
+
+    def _drain_one(self) -> None:
+        arc, record, fut = self._pending.popleft()
+        size, sha, crc, ctype, payload = fut.result()
+        self._write_raw(arc, size, crc, ctype, payload)
+        if record:
+            self.files.append({"path": arc, "size": size, "sha256": sha})
+
+    def _drain(self) -> None:
+        while self._pending:
+            self._drain_one()
+
+    def _write_raw(self, arc: str, size: int, crc: int, ctype: int, payload: bytes) -> None:
+        """Append an entry whose data is already compressed (what ZipFile.writestr does, minus compressing)."""
+        zf = self.zf
+        zi = zipfile.ZipInfo(arc, date_time=time.localtime(time.time())[:6])
+        zi.compress_type = ctype
+        zi.external_attr = 0o600 << 16
+        zi.file_size, zi.compress_size, zi.CRC = size, len(payload), crc
+        zip64 = size > zipfile.ZIP64_LIMIT or len(payload) > zipfile.ZIP64_LIMIT
+        zf._writecheck(zi)
+        zf._didModify = True
+        zf.fp.seek(zf.start_dir)
+        zi.header_offset = zf.fp.tell()
+        zf.fp.write(zi.FileHeader(zip64))
+        zf.fp.write(payload)
+        zf.start_dir = zf.fp.tell()
+        zf.filelist.append(zi)
+        zf.NameToInfo[zi.filename] = zi
+
     def add_file(self, src: str, arc: str, record: bool = True) -> None:
+        if self.as_zip and self._pool is not None and os.path.getsize(src) <= PIPELINE_MAX:
+            self._submit(arc, src, None, record)
+            return
+        if self.as_zip and self._pending:
+            self._drain()                           # keep the order of entries
         h = hashlib.sha256()
         size = 0
         if self.as_zip:
@@ -186,6 +258,9 @@ class Sink:
             self.files.append({"path": arc, "size": size, "sha256": h.hexdigest()})
 
     def add_bytes(self, data: bytes, arc: str, record: bool = True) -> None:
+        if self.as_zip and self._pool is not None:
+            self._submit(arc, None, bytes(data), record)
+            return
         if self.as_zip:
             self.zf.writestr(arc, data)
         else:
@@ -197,8 +272,21 @@ class Sink:
         if record:
             self.files.append({"path": arc, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
 
+    def flush(self) -> None:
+        """Finish every queued entry (the manifest is complete afterwards)."""
+        if self._pending:
+            self._drain()
+
     def close(self, ok: bool = True) -> None:
         if self.as_zip:
+            try:
+                if ok:
+                    self._drain()
+            finally:
+                if self._pool is not None:
+                    self._pool.shutdown(wait=True)
+                if self._pending:
+                    self._pending.clear()
             self.zf.close()
             if ok:
                 os.replace(self.tmp, self.dest)
@@ -257,6 +345,8 @@ def write_archive(db, settings, sel: Dict[str, Any], dest: str, as_zip: bool = F
         from . import readers as rd
         for r in readers:
             rd.write_reader(r, sink, data)
+        if hasattr(sink, "flush"):
+            sink.flush()                            # every queued file is in sink.files before the manifest
         manifest = {
             "format": FORMAT, "version": VERSION, "app": "%s %s" % (APP_NAME, APP_VERSION),
             "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "note": extra_note,
