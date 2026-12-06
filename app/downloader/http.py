@@ -44,6 +44,7 @@ MESSAGES = {
     "incomplete": "Incomplete download.",
     "invalid": "Downloaded file failed validation.",
     "cancelled": "Cancelled.",
+    "excluded": "Excluded by tag blacklist.",
     "blocked": "Request was blocked by the website firewall.",
 }
 
@@ -61,7 +62,7 @@ class FetchError(Exception):
 
     def user_message(self) -> str:
         base = MESSAGES.get(self.code, self.code)
-        if self.code in ("incomplete", "invalid") and self.detail:
+        if self.code in ("incomplete", "invalid", "excluded") and self.detail:
             return self.detail[:1].upper() + self.detail[1:]
         if self.detail and self.detail not in base:
             return "%s %s" % (base, self.detail)

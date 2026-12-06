@@ -13,12 +13,26 @@ from .widgets import elide, push, text_width, tool_button
 ROLE_FOLDER = Qt.UserRole + 11
 
 
-def _local_html(html: str, root: str) -> str:
-    """Description HTML for QTextBrowser: remote images are not fetched (offline-safe)."""
-    html = re.sub(r"<img[^>]*>", "", html or "")
+def _local_html(html: str, root: str, max_img: int = 360) -> str:
+    """Description HTML for QTextBrowser using the locally cached images
+    (works offline). Images keep their aspect ratio and fit the panel."""
     c = theme.colors()
-    return ("<div style='color:%s; line-height:140%%;'>%s</div>" % (c["text"], html)) if html.strip() else \
-        "<i style='color:%s'>No description.</i>" % c["muted"]
+    if not (html or "").strip():
+        return "<i style='color:%s'>No description.</i>" % c["muted"]
+
+    def repl(m):
+        tag = m.group(0)
+        lm = re.search(r'src="ffa-local:([^"]+)"', tag)
+        if not lm:
+            return ""                      # not cached: never show a broken image
+        path = os.path.join(root, lm.group(1))
+        img = QtGui.QImage(path)
+        if img.isNull():
+            return ""
+        w = min(max_img, img.width())
+        return '<img src="%s" width="%d">' % (QUrl.fromLocalFile(path).toString(), w)
+    html = re.sub(r"<img[^>]*>", repl, html)
+    return "<div style='color:%s;'>%s</div>" % (c["text"], html)
 
 
 def _plain(html: str) -> str:
@@ -43,11 +57,31 @@ def _pix(path: str, w: int, h: int, crop: bool = True) -> Optional[QtGui.QPixmap
     return sc
 
 
+class AutoBrowser(QtWidgets.QTextBrowser):
+    """Height follows the document up to max_h; beyond that it scrolls. Wraps, never scrolls sideways."""
+
+    def __init__(self, max_h: int):
+        super().__init__()
+        self.max_h = max_h
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        self.document().documentLayout().documentSizeChanged.connect(lambda *_: self.updateGeometry())
+
+    def content_height(self) -> int:
+        self.document().setTextWidth(max(100, self.viewport().width()))
+        return int(self.document().size().height()) + 8
+
+    def sizeHint(self):
+        return QSize(400, min(self.max_h, self.content_height()))
+
+    def minimumSizeHint(self):
+        return QSize(100, min(60, self.content_height()))
+
+
 def _browser(max_h: int) -> QtWidgets.QTextBrowser:
-    b = QtWidgets.QTextBrowser()
+    b = AutoBrowser(max_h)
     b.setOpenExternalLinks(True)
     b.setFrameShape(QtWidgets.QFrame.NoFrame)
-    b.setMaximumHeight(max_h)
     b.setStyleSheet("QTextBrowser { background: transparent; }")
     return b
 
@@ -61,13 +95,12 @@ class FolderHeader(QtWidgets.QFrame):
         super().__init__(parent)
         self.ctx = ctx
         self.setObjectName("Panel")
-        self.setMaximumHeight(210)
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(12, 10, 12, 10)
         h.setSpacing(14)
         self.img = QtWidgets.QLabel()
-        self.img.setFixedSize(220, 180)
-        self.img.setAlignment(Qt.AlignCenter)
+        self.img.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        self.img.setMaximumWidth(320)
         h.addWidget(self.img)
         v = QtWidgets.QVBoxLayout()
         v.setSpacing(2)
@@ -75,7 +108,7 @@ class FolderHeader(QtWidgets.QFrame):
         self.parent_lbl.setProperty("muted", True)
         self.parent_lbl.linkActivated.connect(lambda l: self.open_group.emit(int(l)))
         v.addWidget(self.parent_lbl)
-        self.desc = _browser(160)
+        self.desc = _browser(10000)          # the splitter bounds it; it scrolls when shorter than its text
         v.addWidget(self.desc, 1)
         h.addLayout(v, 1)
 
@@ -84,21 +117,36 @@ class FolderHeader(QtWidgets.QFrame):
             self.setVisible(False)
             return
         root = self.ctx.settings.stories_dir()
-        pm = _pix(os.path.join(root, f["image_path"]), 220, 180, crop=False) if f.get("image_path") else None
+        pm = _pix(os.path.join(root, f["image_path"]), 320, 240, crop=False) if f.get("image_path") else None
         self.img.setVisible(pm is not None)
+        self._img_h = 0
         if pm is not None:
             self.img.setPixmap(pm)
+            self._img_h = int(pm.height() / pm.devicePixelRatio())
         g = self.ctx.db.get_group(f["group_id"]) if f.get("group_id") else None
         c = theme.colors()
-        bits = []
+        crumbs = []                          # breadcrumb: group > parent folders (the name itself is the page title)
         if g:
-            bits.append("in <a href='%d' style='color:%s'>%s</a>" % (g["id"], c["link"], g["name"]))
+            crumbs.append("<a href='%d' style='color:%s'>%s</a>" % (g["id"], c["link"], g["name"]))
+        chain, p = [], f.get("parent_id")
+        while p:
+            pf = self.ctx.db.get_folder(p)
+            if not pf:
+                break
+            chain.insert(0, pf["name"])
+            p = pf.get("parent_id")
+        crumbs.extend(chain)
+        bits = [" \u203a ".join(crumbs)] if crumbs else []
         bits.append("%d stories" % (f.get("total") or 0))
         if f.get("removed"):
             bits.append("<span style='color:%s'>no longer on Fimfiction</span>" % c["danger"])
-        self.parent_lbl.setText("  ·  ".join(bits))
+        self.parent_lbl.setText("  \u00b7  ".join(bits))
         self.desc.setHtml(_local_html(f.get("description_html"), root))
         self.setVisible(True)
+
+    def preferred_height(self) -> int:
+        """Grow with the content up to a sensible limit (the user can drag the splitter further)."""
+        return max(90, min(380, max(self.desc.content_height() + 40, getattr(self, "_img_h", 0) + 24)))
 
 
 # ===================================================================== folder cards
@@ -270,14 +318,21 @@ class GroupOverview(QtWidgets.QWidget):
             bv.addWidget(b)
         head.addLayout(bv)
         lay.addLayout(head)
-        self.desc = _browser(170)                       # bounded, scrolls on its own
-        desc_frame = QtWidgets.QFrame()
+        self.desc = _browser(10000)                       # scrolls on its own inside the splitter
+        self.desc_frame = desc_frame = QtWidgets.QFrame()
         desc_frame.setObjectName("Panel")
         dl = QtWidgets.QVBoxLayout(desc_frame)
         dl.setContentsMargins(12, 8, 12, 8)
         dl.addWidget(self.desc)
-        desc_frame.setMaximumHeight(190)
-        lay.addWidget(desc_frame)
+        self.split = QtWidgets.QSplitter(Qt.Vertical)
+        self.split.setChildrenCollapsible(False)
+        self.split.addWidget(desc_frame)
+        lower = QtWidgets.QWidget()
+        lay2 = QtWidgets.QVBoxLayout(lower)
+        lay2.setContentsMargins(0, 6, 0, 0)
+        self.split.addWidget(lower)
+        self.split.setStretchFactor(1, 1)
+        lay.addWidget(self.split, 1)
         bar = QtWidgets.QHBoxLayout()
         cap = QtWidgets.QLabel("Folders")
         cap.setObjectName("SectionTitle")
@@ -294,7 +349,7 @@ class GroupOverview(QtWidgets.QWidget):
             b.clicked.connect(lambda _=False, m=mode: self.set_mode(m))
             bar.addWidget(b)
             self.view_btns[mode] = b
-        lay.addLayout(bar)
+        lay2.addLayout(bar)
         self.model = FolderModel(self)
         self.view = QtWidgets.QListView()                 # scrolls independently of the description
         self.delegate = FolderCardDelegate(ctx.settings.stories_dir, self.view)
@@ -308,7 +363,7 @@ class GroupOverview(QtWidgets.QWidget):
         self.view.clicked.connect(lambda i: self.open_folder.emit(i.data(ROLE_FOLDER)["id"]))
         self.view.setContextMenuPolicy(Qt.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._menu)
-        lay.addWidget(self.view, 1)
+        lay2.addWidget(self.view, 1)
         self.set_mode(ctx.settings.get("library_view", "detailed"), save=False)
 
     def set_mode(self, mode, save=True):
@@ -339,7 +394,9 @@ class GroupOverview(QtWidgets.QWidget):
         if ip is not None:
             self.icon.setPixmap(ip)
         self.name.setText(g.get("name", ""))
-        folders = [f for f in self.ctx.db.group_folders(gid)]
+        allf = self.ctx.db.group_folders(gid)
+        ids = {f["id"] for f in allf}
+        folders = [f for f in allf if f.get("parent_id") not in ids]
         st = g.get("stats") or {}
         c = theme.colors()
         bits = []
@@ -348,14 +405,16 @@ class GroupOverview(QtWidgets.QWidget):
         for k in ("members", "stories"):
             if st.get(k):
                 bits.append("{:,} {}".format(st[k], k))
-        archived = sum(1 for sid in {s for f in folders for s in self.ctx.db.folder_story_ids(f["id"])}
+        archived = sum(1 for sid in {s for f in allf for s in self.ctx.db.folder_story_ids(f["id"])}
                        if (self.ctx.db.get_story(sid) or {}).get("dl_state") == "done")
-        bits.append("%d folders" % len(folders))
+        bits.append("%d folders" % len(allf))
         bits.append("%d stories archived" % archived)
         if g.get("date_indexed"):
             bits.append("indexed " + g["date_indexed"][:10])
         self.meta.setText("  ·  ".join(bits))
         self.desc.setHtml(_local_html(g.get("description_html"), root))
+        QtCore.QTimer.singleShot(0, lambda: self.split.setSizes([min(320, self.desc.content_height() + 24),
+                                                                  max(200, self.split.height() - 320)]))
         QtCore.QTimer.singleShot(0, lambda: self.resizeEvent(QtGui.QResizeEvent(self.size(), self.size())))
         self.model.set_folders(sorted(folders, key=lambda f: (f.get("removed") or 0, f["name"].lower())))
         self.count.setText("  %d" % len(folders))
@@ -387,7 +446,7 @@ class GroupOverview(QtWidgets.QWidget):
         f = idx.data(ROLE_FOLDER)
         m = QtWidgets.QMenu(self)
         m.addAction(theme.icon("folder"), "Open folder", lambda: self.open_folder.emit(f["id"]))
-        m.addAction(theme.icon("download"), "Download this folder",
+        m.addAction(theme.icon("download"), "Download this folder (and sub-folders)",
                     lambda: self.ctx.status("Queued %d stories" % self.ctx.manager.download_folder(f["id"])))
         m.addAction(theme.icon("retry"), "Refresh metadata",
                     lambda: self.ctx.manager.start_group(self.ctx.db.get_group(self.gid)["url"], download=False,

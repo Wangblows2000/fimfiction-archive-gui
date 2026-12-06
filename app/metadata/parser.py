@@ -631,18 +631,52 @@ def _style_url(el) -> str:
     return m.group(1) if m else ""
 
 
+_FOREIGN = re.compile(r"similar|related|recommend|other-groups|suggest", re.I)
+
+
+def _in_foreign_box(el) -> bool:
+    """True when an element sits inside a 'Similar groups'-style box."""
+    p = el
+    for _ in range(12):
+        p = p.parent
+        if p is None or getattr(p, "name", None) in (None, "[document]", "body"):
+            return False
+        ident = " ".join(p.get("class") or []) + " " + (p.get("id") or "")
+        if _FOREIGN.search(ident):
+            return True
+        h = p.find(["h1", "h2", "h3", "h4"], recursive=False)
+        if h is not None and _FOREIGN.search(_text(h)):
+            return True
+    return False
+
+
 def parse_group(html: str, page_url: str) -> Dict[str, Any]:
     """Group page: name, founder, description, icon, banner, stats, folder links."""
     s = soup_of(html)
     m = re.search(r"/group/(\d+)", urlsplit(page_url).path)
     gid = int(m.group(1)) if m else 0
     g: Dict[str, Any] = {"id": gid, "url": page_url.split("?")[0].split("#")[0]}
-    name_el = _first_bbcode(s, [".group-name", ".group_name", "h1.title", ".group-header h1", "h1"])
-    name = _text(name_el)
+    # name: <title>/og:title belong to this page; an <h1> may sit in a "Similar groups" box
+    name = ""
+    mt = s.find("meta", attrs={"property": "og:title"})
+    if mt and (mt.get("content") or "").strip():
+        name = mt["content"].strip()
+    if not name and s.title:
+        name = _text(s.title)
     if not name:
-        mt = s.find("meta", attrs={"property": "og:title"})
-        name = (mt.get("content") or "").strip() if mt else page_title(s)
-    g["name"] = re.sub(r"\s*[-|]\s*FiMFiction\.net\s*$", "", name, flags=re.I)
+        for sel in (".group-name", ".group_name", ".group-header h1", "h1"):
+            for el in s.select(sel):
+                if not _in_foreign_box(el) and _text(el):
+                    name = _text(el)
+                    break
+            if name:
+                break
+    g["name"] = re.sub(r"\s*[-|\u2013]\s*(FiMFiction(\.net)?|Fimfiction)\s*$", "", name, flags=re.I).strip()
+    # canonical id check: the page must say it is the requested group
+    canon = s.find("link", rel="canonical") or s.find("meta", attrs={"property": "og:url"})
+    cu = (canon.get("href") or canon.get("content") or "") if canon else ""
+    cm = re.search(r"/group/(\d+)", cu)
+    g["canonical_id"] = int(cm.group(1)) if cm else gid
     # founder: a user link near the word "Founder"/"Founded by"
     founder = None
     for lab in s.find_all(string=re.compile(r"Found(er|ed by)", re.I)):
@@ -660,19 +694,28 @@ def parse_group(html: str, page_url: str) -> Dict[str, Any]:
     if founder is not None:
         g["founder"] = _text(founder)
         g["founder_url"] = urljoin(page_url, founder["href"])
-    # images
-    for img in s.find_all("img"):
+    # images: only URLs carrying THIS group's id (never a similar/related group's artwork)
+    raw = html.replace("\\/", "/")
+    bm = re.search(r"(?:https?:)?//[\w.-]*fimfiction\.net/group-bg/[^\s\"'()<>]*-%d-[A-Za-z0-9]+" % gid, raw)
+    if bm:
+        g["banner_url"] = urljoin(page_url, bm.group(0))
+    im = re.findall(r"(?:https?:)?//[\w.-]*fimfiction\.net/group/[^\s\"'()<>/]*-%d-(\d+)" % gid, raw)
+    for mm in re.finditer(r"(?:https?:)?//[\w.-]*fimfiction\.net/group/[^\s\"'()<>/]*-%d-\d+" % gid, raw):
+        g["icon_url"] = urljoin(page_url, mm.group(0))
+        if mm.group(0).endswith(("-128", "-256", "-full")):
+            break
+    for img in s.find_all("img"):                    # local/mock hosts without the CDN domain
         src = urljoin(page_url, _img_src(img))
-        if "group-bg" in src and not g.get("banner_url"):
-            g["banner_url"] = src
-        elif re.search(r"/group/[^/]*-%d-\d+" % gid, src) or ("cdn-img" in src and "/group/" in src and "group-bg" not in src):
+        if _in_foreign_box(img):
+            continue
+        if "group-bg" in src and "-%d-" % gid in src:
+            g.setdefault("banner_url", src)
+        elif re.search(r"/group/[^/]*-%d-\d+$" % gid, src):
             g.setdefault("icon_url", src)
     for el in s.find_all(style=re.compile(r"url\(")):
         u = urljoin(page_url, _style_url(el))
-        if "group-bg" in u:
+        if "group-bg" in u and "-%d-" % gid in u:
             g.setdefault("banner_url", u)
-        elif "/group/" in u and "cdn-img" in u:
-            g.setdefault("icon_url", u)
     if g.get("icon_url"):
         g["icon_url"] = re.sub(r"-(32|64)$", "-128", g["icon_url"])
     desc = _first_bbcode(s, [".group-description", ".group_description", ".group-about", "#group_description",
@@ -692,7 +735,7 @@ def parse_group(html: str, page_url: str) -> Dict[str, Any]:
     for a in s.find_all("a", href=True):
         full = urljoin(page_url, a["href"])
         fm = GROUP_FOLDER.search(urlsplit(full).path)
-        if not fm or int(fm.group(1)) != gid:
+        if not fm or int(fm.group(1)) != gid or _in_foreign_box(a):
             continue
         fid = int(fm.group(2))
         nm = _text(a)
@@ -721,14 +764,40 @@ def parse_group(html: str, page_url: str) -> Dict[str, Any]:
 
 
 def parse_folder_meta(html: str, page_url: str) -> Dict[str, Any]:
-    """Folder page header: name, description (sanitized) and its images."""
+    """Folder page: name, description (sanitized, without a repeated title), its
+    images, and links to child folders of the same group."""
     s = soup_of(html)
-    d: Dict[str, Any] = {"name": page_title(s)}
+    name = ""
+    mt = s.find("meta", attrs={"property": "og:title"})
+    if mt and (mt.get("content") or "").strip():
+        name = mt["content"].strip()
+    name = name or page_title(s)
+    name = re.sub(r"\s*[-|\u2013]\s*(FiMFiction(\.net)?|Fimfiction)\s*$", "", name, flags=re.I).strip()
+    d: Dict[str, Any] = {"name": name}
     desc = _first_bbcode(s, [".folder-description", ".folder_description", ".group-folder-description",
                              ".folder-header .bbcode", ".folder .description", ".description .bbcode"])
+    if desc is not None:
+        # drop a leading heading/paragraph that only repeats the folder name
+        first = desc.find(True)
+        if first is not None and _text(first).strip().lower() == name.lower():
+            first.decompose()
     d["description_html"] = sanitize_html(desc, page_url)
     d["images"] = image_urls(d["description_html"], page_url)
     m = re.search(r"([\d,]+)\s+stor(?:y|ies)", _text(s.select_one(".folder-header, .folder_info, .folder-stats") or s)[:3000], re.I)
     if m:
         d["story_total"] = _int(m.group(1))
+    pm = GROUP_FOLDER.search(urlsplit(page_url).path)
+    gid, me = (int(pm.group(1)), int(pm.group(2))) if pm else (0, 0)
+    subs, seen = [], set()
+    for a in s.find_all("a", href=True):
+        full = urljoin(page_url, a["href"])
+        fm = GROUP_FOLDER.search(urlsplit(full).path)
+        if not fm or int(fm.group(1)) != gid or int(fm.group(2)) == me or _in_foreign_box(a):
+            continue
+        fid = int(fm.group(2))
+        if fid in seen:
+            continue
+        seen.add(fid)
+        subs.append({"id": fid, "name": _text(a), "url": full.split("?")[0].split("#")[0]})
+    d["subfolders"] = subs
     return d

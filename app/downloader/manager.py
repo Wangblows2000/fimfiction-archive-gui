@@ -41,6 +41,8 @@ class DownloadManager:
         self._index_cancel: Dict[int, threading.Event] = {}
         self.index_jobs: "OrderedDict[int, Dict[str, Any]]" = OrderedDict()
         self._session_counts = {"done": 0, "failed": 0, "skipped": 0}
+        self.excluded: Dict[int, List[str]] = {}
+        self._override: set = set()
 
     # -------------------------------------------------------------- events
     def add_listener(self, cb: Callable[[str, Dict[str, Any]], None]) -> None:
@@ -121,7 +123,11 @@ class DownloadManager:
                 url = tok if tok.startswith("http") else self.client.base_url + "/" + tok.lstrip("/")
                 self.start_group(url)
                 out["folders"] += 1
-            elif kind in ("group_folder", "bookshelf", "listing"):
+            elif kind == "group_folder":
+                url = tok if tok.startswith("http") else self.client.base_url + "/" + tok.lstrip("/")
+                self.start_group_folder(url)
+                out["folders"] += 1
+            elif kind in ("bookshelf", "listing"):
                 url = tok if tok.startswith("http") else self.client.base_url + "/" + tok.lstrip("/")
                 self.start_index(url)
                 out["folders"] += 1
@@ -130,10 +136,30 @@ class DownloadManager:
                 self._emit("message", level="warning", text="Not a recognised Fimfiction URL: %s" % tok)
         return out
 
-    def enqueue(self, sid: int, force: bool = False) -> bool:
+    def blacklisted(self, sid: int) -> List[str]:
+        """Tags of this story that are on the (enabled) tag blacklist."""
+        if not self.settings.get("tag_blacklist_enabled", False):
+            return []
+        bl = {t.strip().lower() for t in self.settings.get("tag_blacklist", []) or [] if t.strip()}
+        st = self.db.get_story(sid) or {}
+        return [t for t in (st.get("tags") or []) if t.lower() in bl]
+
+    def enqueue(self, sid: int, force: bool = False, override: bool = False) -> bool:
+        if not override:
+            hit = self.blacklisted(sid)
+            if hit:
+                st = self.db.get_story(sid) or {}
+                if st.get("dl_state") != "done":      # never touch an archived story
+                    self.db.set_state(sid, "excluded", "Excluded by tag blacklist: " + ", ".join(hit))
+                self.excluded[sid] = hit
+                self._item(sid, state="excluded", phase="excluded", error="Excluded by tag blacklist: " + ", ".join(hit),
+                           title=st.get("title", ""), author=st.get("author", ""))
+                return False
         with self._cv:
             if sid in self._active or sid in self._queue:
                 return False
+            if override:
+                self._override.add(sid)
             if not force and self.settings.get("skip_existing", True) and self.downloader.is_complete(sid):
                 self._item(sid, state="done", percent=100.0, phase="already archived", error="")
                 return False
@@ -265,7 +291,9 @@ class DownloadManager:
                         kw["title"] = s2.get("title", "")
                         kw["author"] = s2.get("author", "")
                     self._item(sid, **kw)
-                res = self.downloader.download(sid, cancel, prog, force=force, allow_fallback=attempt >= retries)
+                bl = None if sid in self._override else self.blacklisted
+                res = self.downloader.download(sid, cancel, prog, force=force, allow_fallback=attempt >= retries,
+                                               blacklist=bl)
                 st = self.db.get_story(sid) or {}
                 if res.get("skipped"):
                     self.db.set_state(sid, "done")
@@ -286,6 +314,11 @@ class DownloadManager:
                 if cancel.is_set():
                     self.db.set_state(sid, "stopped", "Stopped by user")
                     self._item(sid, state="stopped", phase="stopped", error="Stopped by user", speed=0.0)
+                    return
+                if e.code == "excluded":
+                    self.db.set_state(sid, "excluded", e.user_message())
+                    self.excluded[sid] = self.blacklisted(sid)
+                    self._item(sid, state="excluded", phase="excluded", error=e.user_message(), speed=0.0)
                     return
                 if e.retryable and attempt < retries:
                     attempt += 1
@@ -326,10 +359,7 @@ class DownloadManager:
                     info.update(pages=n_pages, found=n_found, current=page_url)
                     self._emit("index", **info)
 
-                def on_stories(stories):
-                    for s in stories:
-                        if download:
-                            self.enqueue(s["id"])
+                def on_stories(stories):   # stage 1 only: nothing is queued until indexing completes
                     self._emit("discovered", key=key, url=url, ids=[s["id"] for s in stories], download=download)
                     self._emit("library_changed")
 
@@ -339,9 +369,8 @@ class DownloadManager:
                             folder_id=res.folder_id)
                 if job_id is not None and res.story_ids:   # resumed job: report everything found
                     self._emit("discovered", key=key, url=url, ids=list(res.story_ids), download=download)
-                if download:
-                    for sid in res.story_ids:   # stories found in a previous partial run
-                        self.enqueue(sid)
+                if download:                    # stage 2 after a complete index
+                    self._queue_many(res.story_ids, info)
             except Cancelled:
                 info.update(state="stopped")
                 if self._shutdown and holder.get("job_id"):
@@ -382,14 +411,20 @@ class DownloadManager:
                     self._emit("index", **info)
                     self._emit("library_changed")
 
-                def on_stories(stories):
-                    if download:
-                        for s in stories:
-                            self.enqueue(s["id"])
+                ids_found: List[int] = []
+
+                def on_stories(stories):   # stage 1 only
+                    ids_found.extend(s["id"] for s in stories)
                     self._emit("discovered", key=key, url=url, ids=[s["id"] for s in stories], download=download)
                 res = self.group_indexer.index(url, cancel, job_id=job_id, on_progress=on_progress,
                                                on_stories=on_stories, holder=holder, only_folders=only_folders)
-                info.update(res, state="done", found=res.get("stories_found", 0))
+                complete = res.get("complete", True)
+                info.update(res, state="done" if complete else "incomplete", found=len(set(ids_found)))
+                if download and complete:          # stage 2 only after a complete index
+                    self._queue_many(list(dict.fromkeys(ids_found)), info)
+                elif download:
+                    info["error"] = "Not downloaded: %d folder(s) could not be indexed (%s). Index again to resume." % (
+                        len(res["failed_folders"]), ", ".join(f["name"] or str(f["id"]) for f in res["failed_folders"]))
             except Cancelled:
                 info.update(state="stopped")
                 if self._shutdown and holder.get("job_id"):
@@ -409,7 +444,35 @@ class DownloadManager:
         t.start()
         return t
 
-    def download_folder(self, folder_id: int) -> int:
+    def _queue_many(self, ids, info) -> None:
+        new = excl = already = 0
+        for sid in ids:
+            if self.downloader.is_complete(sid):
+                already += 1
+            elif self.enqueue(sid):
+                new += 1
+            elif sid in self.excluded:
+                excl += 1
+        info.update(queued_new=new, excluded=excl, already=already)
+        self._emit("index", **info)
+
+    def start_group_folder(self, url: str, download: bool = True) -> threading.Thread:
+        """A single group folder: indexed (with its sub-folders) under its own group."""
+        m = parser.GROUP_FOLDER.search(parser.urlsplit(url).path)
+        gid, ffid = int(m.group(1)), int(m.group(2))
+        return self.start_group(self.client.base_url + "/group/%d" % gid, download=download, only_folders=[ffid])
+
+    def download_folder(self, folder_id: int, recursive: bool = True) -> int:
+        """Queue an indexed folder (and its sub-folders) - stage 2."""
+        ids, todo = [], [folder_id]
+        while todo:
+            f = todo.pop()
+            ids.extend(self.db.folder_story_ids(f))
+            if recursive:
+                todo.extend(x["id"] for x in self.db.list_folders() if x.get("parent_id") == f)
+        info: Dict[str, Any] = {}
+        self._queue_many(list(dict.fromkeys(ids)), info)
+        return info.get("queued_new", 0)
         n = 0
         for sid in self.db.folder_story_ids(folder_id):
             n += int(self.enqueue(sid))

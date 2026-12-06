@@ -23,6 +23,8 @@ DEFAULTS = {
     "download_covers": True,
     "fetch_story_page": True,     # fetch /story/<id> for full metadata
     "skip_existing": True,
+    "tag_blacklist_enabled": False,
+    "tag_blacklist": [],
     "fallback_fimfetch": True,    # use fimfetch.net when Fimfiction fails
     "fimfetch_url": "https://fimfetch.net",
     "sidebar_collapsed": False,

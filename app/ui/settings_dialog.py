@@ -96,6 +96,54 @@ class SettingsDialog(QtWidgets.QDialog):
         tr.setCurrentIndex(max(0, tr.findData(self.s.get("transport", "auto"))))
         tr.currentIndexChanged.connect(lambda i: (self.s.set("transport", tr.itemData(i)), self.ctx.client.reconfigure()))
         f.addRow("Connection", tr)
+        bl_box = QtWidgets.QGroupBox("Tag blacklist")
+        bl = QtWidgets.QVBoxLayout(bl_box)
+        bl_on = QtWidgets.QCheckBox("Skip stories with these tags when downloading (folders, groups and single stories)")
+        bl_on.setChecked(bool(self.s.get("tag_blacklist_enabled", False)))
+        bl_on.toggled.connect(lambda v: self.s.set("tag_blacklist_enabled", bool(v)))
+        bl.addWidget(bl_on)
+        self.bl_list = QtWidgets.QListWidget()
+        self.bl_list.setMaximumHeight(110)
+        self.bl_list.addItems(self.s.get("tag_blacklist", []) or [])
+        bl.addWidget(self.bl_list)
+        row = QtWidgets.QHBoxLayout()
+        self.bl_edit = QtWidgets.QLineEdit()
+        self.bl_edit.setPlaceholderText("Tag name exactly as on Fimfiction, e.g. Gore")
+        try:
+            tags = self.ctx.db.distinct_values("tags")
+            comp = QtWidgets.QCompleter(tags, self.bl_edit)
+            comp.setCaseSensitivity(Qt.CaseInsensitive)
+            comp.setFilterMode(Qt.MatchContains)
+            self.bl_edit.setCompleter(comp)
+        except Exception:
+            pass
+        add = push("Add")
+        rem = push("Remove selected")
+
+        def save_bl():
+            self.s.set("tag_blacklist", [self.bl_list.item(i).text() for i in range(self.bl_list.count())])
+
+        def do_add():
+            for t in [x.strip() for x in self.bl_edit.text().split(",") if x.strip()]:
+                if not self.bl_list.findItems(t, Qt.MatchFixedString):
+                    self.bl_list.addItem(t)
+            self.bl_edit.clear()
+            save_bl()
+
+        def do_rem():
+            for it in self.bl_list.selectedItems():
+                self.bl_list.takeItem(self.bl_list.row(it))
+            save_bl()
+        add.clicked.connect(do_add)
+        self.bl_edit.returnPressed.connect(do_add)
+        rem.clicked.connect(do_rem)
+        row.addWidget(self.bl_edit, 1)
+        row.addWidget(add)
+        row.addWidget(rem)
+        bl.addLayout(row)
+        bl.addWidget(self._note("Excluded stories stay visible in indexed results, marked as excluded. Right-click one and choose "
+                                "\u201cDownload anyway\u201d to override. Stories already archived are never changed."))
+        f.addRow(bl_box)
         fb = QtWidgets.QCheckBox("Fall back to fimfetch.net when Fimfiction can't deliver a story")
         fb.setChecked(bool(self.s.get("fallback_fimfetch", True)))
         fb.toggled.connect(lambda v: self.s.set("fallback_fimfetch", bool(v)))

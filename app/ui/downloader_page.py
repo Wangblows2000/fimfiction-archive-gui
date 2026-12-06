@@ -13,7 +13,7 @@ SORT_ROLE = Qt.UserRole + 2
 STATE_ROLE = Qt.UserRole + 1
 QUEUE_COLS = ["", "Story", "Rating", "Words", "Status", "Progress", "Speed", "Details"]
 DISC_COLS = ["", "", "Story", "Rating", "Tags", "Words", "Chapters", "In archive"]
-STATE_LABEL = {"queued": "Waiting", "downloading": "Downloading", "done": "Archived", "failed": "Failed", "stopped": "Stopped"}
+STATE_LABEL = {"excluded": "Excluded", "queued": "Waiting", "downloading": "Downloading", "done": "Archived", "failed": "Failed", "stopped": "Stopped"}
 QUEUE_FILTERS = [("all", "All items"), ("active", "Downloading"), ("queued", "Waiting"), ("done", "Archived"),
                  ("failed", "Failed"), ("stopped", "Stopped")]
 
@@ -214,6 +214,11 @@ class DiscoveredModel(QtCore.QAbstractTableModel):
             return DISC_COLS[section]
         return None
 
+    blacklist_fn = None
+
+    def _excluded(self, sid):
+        return self.blacklist_fn(sid) if self.blacklist_fn else []
+
     def add(self, ids):
         new = [i for i in ids if i not in self.meta]
         if not new:
@@ -223,7 +228,7 @@ class DiscoveredModel(QtCore.QAbstractTableModel):
             self.ids.append(sid)
             m = self.db.get_story(sid) or {"id": sid}
             self.meta[sid] = m
-            if m.get("dl_state") != "done":
+            if m.get("dl_state") != "done" and not self._excluded(sid):
                 self.checked.add(sid)
         self.endInsertRows()
 
@@ -239,7 +244,8 @@ class DiscoveredModel(QtCore.QAbstractTableModel):
         self.endResetModel()
 
     def set_all(self, on: bool, only_new: bool = False):
-        self.checked = {s for s in self.ids if on and (not only_new or self.meta[s].get("dl_state") != "done")}
+        self.checked = {s for s in self.ids if on and (not only_new or self.meta[s].get("dl_state") != "done")
+                        and not (only_new and self._excluded(s))}
         if self.ids:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.ids) - 1, 0))
 
@@ -287,12 +293,17 @@ class DiscoveredModel(QtCore.QAbstractTableModel):
             if col == 6:
                 return str(m.get("chapters") or "")
             if col == 7:
+                ex = self._excluded(sid)
+                if ex and m.get("dl_state") != "done":
+                    return "Excluded: " + ", ".join(ex)
                 return {"done": "Archived", "failed": "Failed before", "queued": "Queued", "downloading": "Downloading"}.get(
                     m.get("dl_state"), "Not yet")
         if role == Qt.ForegroundRole:
             if col == 3 and m.get("rating"):
                 return QtGui.QColor(theme.RATING_COLORS.get(m["rating"], c["text"]))
             if col == 7:
+                if self._excluded(sid) and m.get("dl_state") != "done":
+                    return QtGui.QColor(c["warn"])
                 return QtGui.QColor(c["ok"] if m.get("dl_state") == "done" else c["danger"] if m.get("dl_state") == "failed" else c["muted"])
         if role == Qt.ToolTipRole and col in (2, 4):
             return (m.get("description") or "")[:400] if col == 2 else ", ".join(m.get("tags") or [])
@@ -456,6 +467,9 @@ class DownloaderPage(QtWidgets.QWidget):
             self.disc_table.setColumnWidth(i, w)
         self.disc_table.horizontalHeader().setSectionResizeMode(2, QtWidgets.QHeaderView.Stretch)
         self.disc_table.doubleClicked.connect(self._disc_dbl)
+        self.disc.blacklist_fn = ctx.manager.blacklisted
+        self.disc_table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.disc_table.customContextMenuRequested.connect(self._disc_menu)
         self.disc.dataChanged.connect(lambda *_: self._update_disc_buttons())
         self.disc.rowsInserted.connect(lambda *_: self._update_disc_buttons())
         dl.addWidget(self.disc_table)
@@ -618,11 +632,28 @@ class DownloaderPage(QtWidgets.QWidget):
         self.disc_panel.setVisible(True)
         self.disc.add(p.get("ids") or [])
 
+    def _disc_menu(self, pos):
+        rows = {self.disc_proxy.mapToSource(i).row() for i in self.disc_table.selectionModel().selectedRows()}
+        ids = [self.disc.ids[r] for r in sorted(rows)]
+        if not ids:
+            return
+        m = QtWidgets.QMenu(self)
+        m.addAction(theme.icon("download"), "Download", lambda: [self.ctx.manager.enqueue(i) for i in ids])
+        if any(self.disc._excluded(i) for i in ids):
+            m.addAction(theme.icon("download"), "Download anyway (override tag blacklist)",
+                        lambda: [self.ctx.manager.enqueue(i, force=True, override=True) for i in ids])
+        exec_(m, self.disc_table.viewport().mapToGlobal(pos))
+
     def download_selected(self):
         ids = [s for s in self.disc.ids if s in self.disc.checked]
+        n = ex = 0
         for sid in ids:
-            self.ctx.manager.enqueue(sid, force=self.disc.meta[sid].get("dl_state") == "failed")
-        self.ctx.status("Queued %d stor%s" % (len(ids), "y" if len(ids) == 1 else "ies"))
+            if self.ctx.manager.enqueue(sid, force=self.disc.meta[sid].get("dl_state") == "failed"):
+                n += 1
+            elif sid in self.ctx.manager.excluded:
+                ex += 1
+        self.ctx.status("Queued %d stor%s%s" % (n, "y" if n == 1 else "ies",
+                        ", %d excluded by the tag blacklist" % ex if ex else ""))
         self.disc.set_all(False)
         self._update_disc_buttons()
 
@@ -706,6 +737,9 @@ class DownloaderPage(QtWidgets.QWidget):
             return
         m = QtWidgets.QMenu(self)
         m.addAction(theme.icon("retry"), "Retry / download again", lambda: [self.ctx.manager.retry(i) for i in ids])
+        if any(self.model.items[i].get("state") == "excluded" for i in ids):
+            m.addAction(theme.icon("download"), "Download anyway (override tag blacklist)",
+                        lambda: [self.ctx.manager.enqueue(i, force=True, override=True) for i in ids])
         m.addAction(theme.icon("stop"), "Stop", lambda: [self.ctx.manager.cancel(i) for i in ids])
         m.addAction(theme.icon("trash"), "Remove from queue", self._remove_selected)
         if len(ids) == 1 and self.model.items[ids[0]].get("state") == "done":
@@ -747,13 +781,17 @@ class DownloaderPage(QtWidgets.QWidget):
             if j.get("group"):
                 q = self.ctx.manager.queue_snapshot()
                 state = {"indexing": "Indexing group", "done": "Indexed group", "failed": "Group failed",
-                         "stopped": "Group stopped"}.get(j["state"], j["state"])
+                         "stopped": "Group stopped", "incomplete": "Group index INCOMPLETE"}.get(j["state"], j["state"])
                 line = "%s \u201c%s\u201d \u2014 folders %d/%d, %d stories found, %d already archived" % (
                     state, name, j.get("folders_done", 0), j.get("folders_found", 0), j.get("found", 0), j.get("already", 0))
                 if j.get("removed_folders"):
                     line += ", %d folder(s) no longer on Fimfiction (kept)" % j["removed_folders"]
-                if j["state"] == "failed":
-                    line += ": " + (j.get("error") or "")
+                if j.get("failed_folders"):
+                    line += "; not indexed: " + ", ".join(f["name"] or str(f["id"]) for f in j["failed_folders"])
+                if j.get("queued_new") is not None and j["state"] == "done":
+                    line += "; queued %d new, %d excluded" % (j.get("queued_new", 0), j.get("excluded", 0))
+                if j["state"] in ("failed", "incomplete") and j.get("error"):
+                    line += ": " + j["error"]
                 parts.append(line + "  \u00b7  queue: %d downloading, %d waiting" % (q["active"], q["queued"]))
                 continue
             if j["state"] == "indexing":

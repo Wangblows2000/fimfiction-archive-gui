@@ -1,5 +1,5 @@
 """Library: Fimfiction-style story browsing with three view modes, folder tree,
-smart collections, right-hand filter panel with active-filter chips."""
+automatic collections, right-hand filter panel with active-filter chips."""
 from __future__ import annotations
 
 import json
@@ -830,7 +830,6 @@ class LibraryPage(QtWidgets.QWidget):
         self.folder_header = FolderHeader(ctx)
         self.folder_header.setVisible(False)
         self.folder_header.open_group.connect(self.select_group)
-        ml.insertWidget(1, self.folder_header)
         self.group_page = GroupOverview(ctx)
         self.group_page.open_folder.connect(self.select_folder)
         self.model = StoryModel(self)
@@ -841,7 +840,13 @@ class LibraryPage(QtWidgets.QWidget):
         self.view.story_clicked.connect(self.open_story)
         self.view.setContextMenuPolicy(Qt.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._story_menu)
-        ml.addWidget(self.view, 1)
+        # folder header and story list share a splitter: the header can be resized by hand
+        self.split = QtWidgets.QSplitter(Qt.Vertical)
+        self.split.setChildrenCollapsible(False)
+        self.split.addWidget(self.folder_header)
+        self.split.addWidget(self.view)
+        self.split.setStretchFactor(1, 1)
+        ml.addWidget(self.split, 1)
         self.empty = QtWidgets.QFrame()
         self.empty.setObjectName("EmptyCard")
         el = QtWidgets.QVBoxLayout(self.empty)
@@ -925,7 +930,7 @@ class LibraryPage(QtWidgets.QWidget):
             it.setExpanded(True)
             return it
         item(self.tree, "All stories", ("all", None), "all", self.db.count_stories(True), c["link"])
-        sm = group("Smart collections")
+        sm = group("Automatic Collections")
         counts = self.db.smart_counts()
         icons = {"favourites": "star", "unread": "bookmark", "reading": "reading", "completed": "check",
                  "recent": "download", "long": "library", "updates": "retry"}
@@ -943,17 +948,25 @@ class LibraryPage(QtWidgets.QWidget):
                 gi = item(g, gr["name"] or "Group %d" % gr["id"], ("fgroup", gr["id"]), "library", None, c["link"])
                 if gr.get("icon_path") and os.path.isfile(os.path.join(root, gr["icon_path"])):
                     gi.setIcon(0, QtGui.QIcon(QtGui.QPixmap(os.path.join(root, gr["icon_path"]))))
-                for f in sorted([f for f in ff if f.get("group_id") == gr["id"]], key=lambda x: x["name"].lower()):
-                    fi = item(gi, f["name"], ("folder", f["id"]), "cloud-folder", f["count"], c["muted"] if f.get("removed") else c["link"])
-                    if f.get("removed"):
-                        fi.setToolTip(0, "No longer listed on Fimfiction; archived stories are kept")
+                gf = [f for f in ff if f.get("group_id") == gr["id"]]
+                ids_in = {f["id"] for f in gf}
+
+                def add_sub(parent_item, pid, gf=gf, ids_in=ids_in):   # original folder -> sub-folder nesting
+                    for f in sorted([x for x in gf if (x.get("parent_id") if x.get("parent_id") in ids_in else None) == pid],
+                                    key=lambda x: x["name"].lower()):
+                        fi = item(parent_item, f["name"], ("folder", f["id"]), "cloud-folder", f["count"],
+                                  c["muted"] if f.get("removed") else c["link"])
+                        fi.setToolTip(0, "No longer listed on Fimfiction; archived stories are kept" if f.get("removed") else f["name"])
+                        add_sub(fi, f["id"])
+                        fi.setExpanded(("folder", f["id"]) in expanded)
+                add_sub(gi, None)
                 gi.setExpanded(("fgroup", gr["id"]) in expanded)
             gids = {gr["id"] for gr in groups}
             for f in ff:
                 if f.get("group_id") not in gids:
                     item(g, f["name"], ("folder", f["id"]), "cloud-folder", f["count"], c["link"])
         g = group("My folders")
-        uf = [f for f in folders if f["kind"] != "fimfiction"]
+        uf = [f for f in folders if f["kind"] != "fimfiction" and not f.get("group_id")]
         by_parent: Dict[Optional[int], List[dict]] = {}
         ids = {f["id"] for f in uf}
         for f in uf:
@@ -1098,8 +1111,12 @@ class LibraryPage(QtWidgets.QWidget):
         self.count.setText(shown + ("  ·  {:,} archived in total".format(total) if (self.current_folder or self.current_smart or n_f or self.search.text()) else " archived"))
         self._rebuild_chips()
         has = bool(stories)
-        self.empty.setVisible(not has)
-        self.view.setVisible(has)
+        self.empty.setVisible(not has and not self.folder_header.isVisible())
+        self.view.setVisible(has or self.folder_header.isVisible())
+        if self.folder_header.isVisible():
+            want = self.folder_header.preferred_height()
+            total = max(300, self.split.height())
+            self.split.setSizes([want, max(120, total - want)])
         self.random_btn.setEnabled(has)
         if not has:
             if total == 0:
@@ -1289,6 +1306,9 @@ class LibraryPage(QtWidgets.QWidget):
         m.addAction(theme.icon("all"), "Find cover again", lambda: self.find_covers.emit(ids))
         upd = "Download update" if s.get("update_available") else "Download again"
         m.addAction(theme.icon("download"), upd, lambda: self.redownload.emit(ids))
+        if s.get("dl_state") == "excluded":
+            m.addAction(theme.icon("download"), "Download anyway (override tag blacklist)",
+                        lambda: [self.ctx.manager.enqueue(i, force=True, override=True) for i in ids])
         if len(ids) == 1:
             if s.get("url"):
                 m.addAction(theme.icon("external"), "Open story on Fimfiction", lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(s["url"])))

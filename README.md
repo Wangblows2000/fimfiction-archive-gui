@@ -3,7 +3,7 @@
 A personal Windows desktop app for archiving Fimfiction stories. It downloads stories, keeps them in an offline library with collections, and has a built-in reader.
 
 * **Downloader**: give it story links, group-folder links or story IDs. It indexes every page of a folder by following the links actually present on each page, so you can review what it found before downloading. Each story is fetched with Fimfiction's own HTML export (`/story/download/<id>/html`). Every download is validated and promoted into place atomically. The queue supports pausing, stopping, retrying, filtering and live progress.
-* **Library**: Fimfiction-style story cards with cover, rating, tags, description, statistics and reading progress, in three views: detailed, grid and compact. It has nested folders, smart collections, favourites, offline search and combinable filters.
+* **Library**: Fimfiction-style story cards with cover, rating, tags, description, statistics and reading progress, in three views: detailed, grid and compact. It has nested folders, automatic collections, favourites, offline search and combinable filters.
 * **Reading**: a bookshelf dashboard with Continue Reading, Want to Read, Recently Opened, Finished and reading statistics.
 * **Reader**: renders the downloaded HTML with chapter navigation, typography settings, light/sepia/dark themes, bookmarks, highlights and notes, full screen and a distraction-free mode. It resumes exactly where you stopped.
 
@@ -79,7 +79,7 @@ You only need an account for mature stories and stories hidden from guests. Your
 * **Right-click a story:** Open/Continue reading, Add to favourites, Add to/Move to folder, Remove from this folder, Reading status, Check for updates, Refresh metadata, Download again/Download update, Open story on Fimfiction, Show files, Remove from library.
 * **Collections panel:**
   * *All stories*.
-  * *Smart collections*: Favourites, Unread, Currently reading, Completed stories, Recently downloaded (30 days), Long stories (100k+ words), and Updates available (shown when there are any).
+  * *Automatic Collections*: Favourites, Unread, Currently reading, Completed stories, Recently downloaded (30 days), Long stories (100k+ words), and Updates available (shown when there are any).
   * *Fimfiction folders*, which preserve the original folder.
   * *My folders*, which can be nested. Right-click for *New subfolder, Rename, Move into, Delete*.
 * **Folders:** drag stories onto a folder to add them, or hold **Shift** while dropping to move them. One story can sit in several folders without duplicating files. Deleting a folder never deletes its stories, and its sub-folders move up one level. Each folder remembers its own sort order.

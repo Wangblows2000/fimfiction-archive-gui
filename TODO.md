@@ -1,17 +1,14 @@
-# TODO
+# TODO (v2 directive) — resume from here
 
-## Done in v1.1 (UI/UX polish)
-- [x] Design tokens (theme.py: SPACE/RADIUS/ICON/CONTROL_H/FONT/COVER_RATIO); neutral parchment fallback cover
-- [x] Sidebar: accent bar for active section, focus ring, arrow-key navigation, collapse state saved immediately
-- [x] Downloader: Index / Download all / Clear; discovered-stories table with check boxes and Download selected; clickable stat tiles filter the queue; success rate; queue filter, search, sort, select all, retry and remove selected; error details pane
-- [x] Library: detailed/grid/compact views (remembered); nested folders; smart collections; favourites; right-side filter panel (with chapter range and date range) plus active-filter chips; random story; single-click open; designed empty states
-- [x] Reading: Continue Reading hero, horizontal shelves with arrows, empty states with actions, statistics (time, words read, finished, monthly chart, session history)
-- [x] Reader: bookmarks, highlights with notes (inline marks), collapsible contents/notes panel, distraction-free mode, separate chapter and story progress, throttled saves
-- [x] Update check (remote_* columns, "New chapters" badge, smart collection); previous story.html kept in versions/ on re-download
-- [x] Export JSON/CSV; full backup/restore zip; validate all archived files
-- [x] Portable SQL function replaces JSON1 (Python 3.8 SQLite lacks it)
+Work in /home/user/fimfiction-archive-gui (the git repo, pushed to GitHub main). Old copy at /home/user/fimfiction_archive is stale.
+Builds: /opt/winpy/build_all.sh (paths point to the OLD dir — update before use); Linux: see build/linux/build_linux.sh.
 
-## Open / nice to have
-- [ ] Drag-and-drop of folders onto folders (nesting currently uses the context menu "Move into")
-- [ ] Inline highlights in the QTextBrowser fallback reader
-- [ ] Code signing of the exe (needs a certificate)
+## Phase 1 — group corrections (code written, needs tests)
+- [x] parse_group: name from og:title/<title>, canonical id check, icon/banner only with this group id, skip "similar groups" boxes
+- [x] GroupIndexer: recursive sub-folders (parse_folder_meta.subfolders), parent links, image cache by URL hash (img-<sha1>), description images localised (ffa-local:)
+- [x] Index before download (start_index/start_group queue only after complete index); folder URL -> start_group_folder (keeps group)
+- [x] Tag blacklist (settings, manager.enqueue/download, discovered panel, override menu)
+- [x] Automatic Collections rename; nested group folders in tree; adaptive description panels + splitters; breadcrumb header
+- [ ] mock: nested sub-folder, similar-group box, blacklist test; run full pytest
+## Phase 2 author archiving  ## Phase 3 archive format  ## Phase 4 export centre + discs
+## Phase 5 standalone readers (portable HTML reader = universal; Win/Linux exe reader-only mode)  ## Phase 6 Android

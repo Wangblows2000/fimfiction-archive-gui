@@ -45,7 +45,7 @@ class FolderIndexer:
     def __init__(self, db: Database, client: HttpClient):
         self.db = db
         self.client = client
-        self.images = None    # callback(folder_id, image_url) set by GroupIndexer
+        self.on_meta = None   # callback(folder_id, folder_meta) set by GroupIndexer
 
     def index(self, url: str, cancel: Optional[threading.Event] = None, job_id: Optional[int] = None,
               on_page: Optional[Callable[[str, int, int], None]] = None,
@@ -94,14 +94,13 @@ class FolderIndexer:
                 if res.folder_id is None:
                     res.folder_id = self._ensure_folder(url, title or "Imported folder")
                     self.db.update_job(job_id, folder_id=res.folder_id)
-                try:   # folder description and artwork (group folders)
+                try:   # folder description, artwork and sub-folders (group folders)
                     fm = parser.parse_folder_meta(text, final)
-                    upd = {"description_html": fm["description_html"], "story_total": fm.get("story_total")}
-                    if fm["images"]:
-                        upd["image_url"] = fm["images"][0]
-                    self.db.update_folder(res.folder_id, upd)
-                    if fm["images"] and self.images is not None:
-                        self.images(res.folder_id, fm["images"][0])
+                    if self.on_meta is not None:
+                        self.on_meta(res.folder_id, fm)
+                    else:
+                        self.db.update_folder(res.folder_id, {"description_html": fm["description_html"],
+                                                              "story_total": fm.get("story_total")})
                 except Exception:
                     log.exception("folder metadata parse failed")
             new = [s for s in data["stories"] if s["id"] not in found_set]
@@ -152,7 +151,8 @@ class FolderIndexer:
 
 
 class GroupIndexer:
-    """Group page -> folders (all folder-list pages) -> each folder's stories."""
+    """Stage 1 of group archiving: group page -> every folder (recursively,
+    including sub-folders) -> each folder's stories.  Nothing is downloaded here."""
 
     def __init__(self, db: Database, client: HttpClient, settings):
         self.db = db
@@ -160,10 +160,18 @@ class GroupIndexer:
         self.settings = settings
         self.folders = FolderIndexer(db, client)
 
-    def _cache_image(self, url: str, rel: str, cancel=None) -> str:
-        """Download an image to stories/_groups/...; '' on failure (never fatal)."""
-        if not url:
+    # ------------------------------------------------------------ images
+    def cache_image(self, url: str, rel_dir: str, cancel=None) -> str:
+        """Download once into stories/<rel_dir>/img-<hash>.<ext>; return the relative path or ''."""
+        if not url or not url.startswith("http"):
             return ""
+        import glob
+        import hashlib
+        h = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+        root = self.settings.stories_dir()
+        hit = glob.glob(os.path.join(root, rel_dir, "img-%s.*" % h))
+        if hit:
+            return os.path.relpath(hit[0], root).replace("\\", "/")
         try:
             body, final, ctype, status = self.client.get(url, cancel, binary=True)
         except FetchError as e:
@@ -174,13 +182,32 @@ class GroupIndexer:
         ext = ".png" if body[:8] == b"\x89PNG\r\n\x1a\n" else ".gif" if body[:4] == b"GIF8" else \
             ".webp" if body[8:12] == b"WEBP" else ".jpg" if body[:3] == b"\xff\xd8\xff" else ""
         if not ext:
+            log.info("Image %s is not a supported image (%s)", url, ctype)
             return ""
-        rel = rel + ext
-        paths.atomic_write_bytes(os.path.join(self.settings.stories_dir(), rel), body)
-        return rel.replace("\\", "/")
+        rel = "%s/img-%s%s" % (rel_dir, h, ext)
+        paths.atomic_write_bytes(os.path.join(root, rel), body)
+        return rel
 
+    def localize(self, html: str, rel_dir: str, cancel=None):
+        """Cache every embedded image; return (html with local refs, [cached paths])."""
+        if not html:
+            return html, []
+        soup = parser.soup_of(html)
+        cached = []
+        for img in soup.find_all("img"):
+            src = img.get("data-original") or img.get("src") or ""
+            loc = self.cache_image(src, rel_dir, cancel)
+            img["data-original"] = src           # original URL kept for attribution
+            if loc:
+                img["src"] = "ffa-local:" + loc
+                cached.append(loc)
+        return str(soup), cached
+
+    # ------------------------------------------------------------- index
     def index(self, url: str, cancel=None, job_id: Optional[int] = None, on_progress=None, on_stories=None,
               holder=None, only_folders: Optional[List[int]] = None) -> Dict[str, Any]:
+        want = parser.GROUP.search(urlsplit(url).path) or parser.GROUP_FOLDER.search(urlsplit(url).path)
+        want_gid = int(want.group(1)) if want else 0
         cursor = {}
         if job_id is not None:
             for j in self.db.unfinished_jobs():
@@ -190,20 +217,24 @@ class GroupIndexer:
             job_id = self.db.create_job("group", url)
         if holder is not None:
             holder["job_id"] = job_id
-        prog = {"folders_found": 0, "folders_done": 0, "stories_found": 0, "already": 0, "title": "", "removed_folders": 0}
+        prog = {"folders_found": 0, "folders_done": 0, "stories_found": 0, "already": 0, "title": "",
+                "removed_folders": 0, "failed_folders": [], "story_ids": []}
 
         def report():
             if on_progress:
-                on_progress(dict(prog))
-        text, final = self._get(url, cancel)
+                on_progress(dict(prog, story_ids=None))
+        group_url = self.client.base_url + "/group/%d" % want_gid if want_gid else url
+        text, final = self._get(group_url, cancel)
         g = parser.parse_group(text, final)
         gid = g["id"]
-        if not gid:
-            raise FetchError("invalid", "not a Fimfiction group page: %s" % url)
-        folders = {f["id"]: f for f in g["folders"]}
+        # identity check: requested id == page URL id == canonical id
+        if not want_gid or gid != want_gid or g.get("canonical_id", gid) != want_gid:
+            raise FetchError("invalid", "requested group %s but the page is group %s (canonical %s) - not accepted"
+                             % (want_gid, gid, g.get("canonical_id")))
+        top = {f["id"]: f for f in g["folders"]}
         seen = {parser.normalize_url(final)}
         pending = list(g["pages"])
-        while pending:                                   # every folder-list page
+        while pending:                                   # every folder-list page of the group
             p = pending.pop(0)
             n = parser.normalize_url(p)
             if n in seen or len(seen) > 200:
@@ -217,8 +248,10 @@ class GroupIndexer:
                 log.info("group page %s failed: %s", p, e)
                 continue
             g2 = parser.parse_group(t2, f2)
+            if g2["id"] != gid:
+                continue
             for f in g2["folders"]:
-                folders.setdefault(f["id"], f)
+                top.setdefault(f["id"], f)
             for q in g2["pages"]:
                 if parser.normalize_url(q) not in seen:
                     pending.append(q)
@@ -226,60 +259,96 @@ class GroupIndexer:
                 if not g.get(k) and g2.get(k):
                     g[k] = g2[k]
         prog["title"] = g["name"]
-        prog["folders_found"] = len(folders)
-        rel = "_groups/%d/" % gid
-        g["icon_path"] = self._cache_image(g.get("icon_url", ""), rel + "icon", cancel)
-        g["banner_path"] = self._cache_image(g.get("banner_url", ""), rel + "banner", cancel)
-        g["stats"] = dict(g.get("stats") or {}, folders=len(folders))
+        rel = "_groups/%d" % gid
+        g["icon_path"] = self.cache_image(g.get("icon_url", ""), rel, cancel)
+        g["banner_path"] = self.cache_image(g.get("banner_url", ""), rel, cancel)
+        g["description_html"], _ = self.localize(g.get("description_html", ""), rel, cancel)
         g["date_indexed"] = now_iso()
         self.db.upsert_group(gid, g)
-        report()
-        # folders: create/link, flag ones that disappeared (never delete)
+        # ---------------------------------------------- recursive folder walk
         known = {f.get("ff_folder_id"): f for f in self.db.group_folders(gid)}
-        for ffid, f in known.items():
-            if ffid and ffid not in folders:
-                self.db.update_folder(f["id"], {"removed": 1})
-                prog["removed_folders"] += 1
+        queue = [(fid, None) for fid in top]            # (ff id, parent ff id)
+        names = {fid: f["name"] for fid, f in top.items()}
+        urls = {fid: f["url"] for fid, f in top.items()}
+        if only_folders:
+            queue = [(fid, (known.get(fid) or {}).get("_parent_ff")) for fid in only_folders]
+            for fid in only_folders:
+                urls.setdefault(fid, self.client.base_url + "/group/%d/folder/%d" % (gid, fid))
+        visited = set()
+        local_of = {ff: f["id"] for ff, f in known.items() if ff}
         done = set(cursor.get("done") or [])
-        for ffid, f in folders.items():
-            if only_folders and ffid not in only_folders:
+        while queue:
+            ffid, parent = queue.pop(0)
+            if ffid in visited:
                 continue
-            local = self.folders._ensure_folder(f["url"], f["name"] or "Folder %d" % ffid)
-            self.db.update_folder(local, {"group_id": gid, "ff_folder_id": ffid, "removed": 0,
-                                          "name": f["name"] or None})
-            if ffid in done:
-                prog["folders_done"] += 1
-                continue
+            visited.add(ffid)
+            prog["folders_found"] = len(visited) + len(queue)
+            local = local_of.get(ffid) or self.folders._ensure_folder(urls[ffid], names.get(ffid) or "Folder %d" % ffid)
+            local_of[ffid] = local
+            upd = {"group_id": gid, "ff_folder_id": ffid, "removed": 0}
+            if names.get(ffid):
+                upd["name"] = names[ffid]
+            self.db.update_folder(local, upd)
+            if parent is not None and parent in local_of:
+                self.db.set_folder_parent(local, local_of[parent])
+            meta_box: Dict[str, Any] = {}
 
-            def img(local_fid, img_url, ffid=ffid):
-                p_ = self._cache_image(img_url, rel + "folder-%d" % ffid, cancel)
-                if p_:
-                    self.db.update_folder(local_fid, {"image_path": p_})
-            self.folders.images = img
+            def on_meta(local_fid, fm, ffid=ffid):
+                meta_box.update(fm)
+                if not names.get(ffid) and fm.get("name"):
+                    self.db.update_folder(local_fid, {"name": fm["name"]})
+                html_, cached = self.localize(fm.get("description_html", ""), rel, cancel)
+                up = {"description_html": html_, "story_total": fm.get("story_total")}
+                if fm.get("images"):
+                    up["image_url"] = fm["images"][0]
+                    up["image_path"] = cached[0] if cached else ""
+                self.db.update_folder(local_fid, up)
+            self.folders.on_meta = on_meta
 
             def stories(new):
                 prog["stories_found"] += len(new)
-                prog["already"] += sum(1 for s in new if (self.db.get_story(s["id"]) or {}).get("dl_state") == "done")
+                prog["already"] += sum(1 for s_ in new if (self.db.get_story(s_["id"]) or {}).get("dl_state") == "done")
                 report()
-                if on_stories:
-                    on_stories(new)
             try:
-                self.folders.index(f["url"], cancel, on_stories=stories)
+                if ffid in done:
+                    # already indexed in an interrupted run: still need its sub-folders
+                    t3, f3 = self._get(urls[ffid], cancel)
+                    on_meta(local, parser.parse_folder_meta(t3, f3))
+                else:
+                    res = self.folders.index(urls[ffid], cancel, on_stories=stories)
+                    if on_stories:
+                        on_stories([{"id": i} for i in res.story_ids])
             except FetchError as e:
                 if e.code == "cancelled":
                     self.db.update_job(job_id, state="stopped", cursor={"done": sorted(done)})
                     raise
-                log.warning("folder %s failed: %s", f["url"], e)
+                log.warning("folder %s failed: %s", urls[ffid], e)
+                prog["failed_folders"].append({"id": ffid, "name": names.get(ffid, ""), "error": e.user_message()})
                 if e.code in ("not_found", "unavailable"):
                     self.db.update_folder(local, {"removed": 1})
+                continue
             finally:
-                self.folders.images = None
+                self.folders.on_meta = None
+            for sub in meta_box.get("subfolders") or []:
+                if sub["id"] not in visited and sub["id"] not in top:   # siblings in a sidebar are not children
+                    names.setdefault(sub["id"], sub["name"])
+                    urls.setdefault(sub["id"], sub["url"])
+                    queue.append((sub["id"], ffid))
             done.add(ffid)
             prog["folders_done"] += 1
             self.db.update_job(job_id, cursor={"done": sorted(done)})
             report()
-        self.db.update_job(job_id, state="done", cursor={"done": sorted(done)})
+        if not only_folders:
+            for ffid, f in known.items():
+                if ffid and ffid not in visited:
+                    self.db.update_folder(f["id"], {"removed": 1})
+                    prog["removed_folders"] += 1
+        self.db.upsert_group(gid, {"stats": dict(g.get("stats") or {}, folders=len(self.db.group_folders(gid)))})
+        state = "failed" if prog["failed_folders"] else "done"
+        self.db.update_job(job_id, state="done" if state == "done" else "running", cursor={"done": sorted(done)})
         prog["group_id"] = gid
+        prog["folder_ids"] = [local_of[f] for f in visited if f in local_of]
+        prog["complete"] = not prog["failed_folders"]
         return prog
 
     def _get(self, url, cancel):
@@ -375,7 +444,7 @@ class StoryDownloader:
 
     def download(self, sid: int, cancel: Optional[threading.Event] = None,
                  progress: Optional[Callable[[Dict[str, Any]], None]] = None, force: bool = False,
-                 allow_fallback: bool = False) -> Dict[str, Any]:
+                 allow_fallback: bool = False, blacklist=None) -> Dict[str, Any]:
         """Download one story.  Raises FetchError on failure.
 
         Primary source: Fimfiction's HTML export.  When it fails with a
@@ -403,6 +472,10 @@ class StoryDownloader:
                     raise
                 meta_error = e
                 log.warning("Story page for %d failed (%s); continuing with listing metadata", sid, e)
+        if blacklist is not None:        # tags may only be known after the story page was read
+            hit = blacklist(sid)
+            if hit:
+                raise FetchError("excluded", "Excluded by tag blacklist: " + ", ".join(hit))
         st = self.db.get_story(sid) or {}
         url = urljoin(self.client.base_url + "/", EXPORT_PATH.lstrip("/") % sid)
         source = "fimfiction"

@@ -486,7 +486,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         self.bridge.event.emit("challenge", {})
                         break
             msg = "Checked %d stor%s: %s" % (checked, "y" if checked == 1 else "ies",
-                                             "%d with new chapters (see Smart collections \u2192 Updates available)" % len(found)
+                                             "%d with new chapters (see Automatic Collections \u2192 Updates available)" % len(found)
                                              if found else "no updates found")
             self.bridge.event.emit("message", {"text": msg})
             self.bridge.event.emit("library_changed", {})
