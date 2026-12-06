@@ -375,15 +375,21 @@ def verify(path: str) -> Dict[str, Any]:
         with open(os.path.join(path, "fag-archive.json"), encoding="utf-8") as f:
             man = json.load(f)
         for e in man["files"]:
-            p = os.path.join(path, *e["path"].split("/"))
             n += 1
-            if not os.path.isfile(p) or _sha(open(p, "rb")) != e["sha256"]:
+            if not safe_rel(e.get("path")):
+                bad.append(str(e.get("path")))
+                continue
+            p = os.path.join(path, *e["path"].split("/"))
+            if not os.path.isfile(p) or not _within(path, p) or _sha(open(p, "rb")) != e["sha256"]:
                 bad.append(e["path"])
     else:
         with zipfile.ZipFile(path) as z:
             man = json.loads(z.read("fag-archive.json"))
             for e in man["files"]:
                 n += 1
+                if not safe_rel(e.get("path")):
+                    bad.append(str(e.get("path")))
+                    continue
                 try:
                     with z.open(e["path"]) as f:
                         if _sha(f) != e["sha256"]:
@@ -402,21 +408,71 @@ def _sha(f) -> str:
 
 
 # ------------------------------------------------------------------ import
+def safe_rel(rel: Any) -> bool:
+    """True for a plain relative archive path ("a/b.html"): no absolute paths, drive letters, backslashes,
+    empty, "." or ".." segments. Used for every path an archive asks the importer to read or write."""
+    if not isinstance(rel, str) or not rel or "\\" in rel or "\x00" in rel or rel.startswith("/") or ":" in rel:
+        return False
+    return all(p not in ("", ".", "..") for p in rel.split("/"))
+
+
+def _within(base: str, p: str) -> bool:
+    base = os.path.realpath(base)
+    p = os.path.realpath(p)
+    return p == base or p.startswith(base.rstrip(os.sep) + os.sep)
+
+
+def _archive_paths(data: Dict[str, Any]) -> List[str]:
+    out = []
+    for st in data.get("stories") or []:
+        out += [st.get(k) for k in ("html_path", "cover_path")]
+    for coll in ("groups", "authors"):
+        for g in data.get(coll) or []:
+            out += [g.get(k) for k in ("icon_path", "banner_path", "avatar_path")]
+    for f in data.get("folders") or []:
+        out.append(f.get("image_path"))
+    return [x for x in out if x]
+
+
 def import_archive(db, settings, path: str) -> Dict[str, int]:
-    """Merge a unified archive into this library. Existing stories/files are never overwritten."""
+    """Merge a unified archive into this library. Existing stories/files are never overwritten.
+
+    The archive is checked first and refused as a whole if any file fails its SHA-256 check, if the manifest is
+    missing, if it comes from a newer format version, or if any path in it is not a plain relative path inside
+    the archive (zip-slip / directory traversal)."""
     from ..paths import atomic_write_bytes
     root = settings.stories_dir()
     if os.path.isdir(path):
-        read = lambda arc: open(os.path.join(path, *arc.split("/")), "rb").read()
-        exists = lambda arc: os.path.isfile(os.path.join(path, *arc.split("/")))
+        if not os.path.isfile(os.path.join(path, "fag-archive.json")):
+            raise ValueError("Not a FAG archive: fag-archive.json is missing")
+    else:
+        with zipfile.ZipFile(path) as z:
+            if "fag-archive.json" not in z.namelist():
+                raise ValueError("Not a FAG archive: fag-archive.json is missing")
+    ver = verify(path)
+    man_paths = [e.get("path") for e in ver["manifest"].get("files") or []]
+    if not all(safe_rel(p) for p in man_paths):
+        raise ValueError("Archive refused: it contains unsafe file paths")
+    if not ver["ok"]:
+        raise ValueError("Archive refused: %d of %d files fail the checksum check (first: %s)"
+                         % (len(ver["bad"]), ver["checked"], ver["bad"][0]))
+    if os.path.isdir(path):
+        def _src(arc):
+            p = os.path.join(path, *arc.split("/"))
+            return p if safe_rel(arc) and _within(path, p) else None
+        read = lambda arc: open(_src(arc), "rb").read()
+        exists = lambda arc: bool(_src(arc)) and os.path.isfile(_src(arc))
     else:
         z = zipfile.ZipFile(path)
         names = set(z.namelist())
         read = z.read
-        exists = lambda arc: arc in names
+        exists = lambda arc: safe_rel(arc) and arc in names
     data = json.loads(read("library.json"))
     if data.get("format") != FORMAT or int(data.get("version", 0)) > VERSION:
         raise ValueError("Unsupported archive format/version: %s %s" % (data.get("format"), data.get("version")))
+    if not all(safe_rel(p) for p in _archive_paths(data)):
+        raise ValueError("Archive refused: library.json contains unsafe file paths")
+    os.makedirs(root, exist_ok=True)
     added = skipped = 0
     for st in data["stories"]:
         cur = db.get_story(st["id"])

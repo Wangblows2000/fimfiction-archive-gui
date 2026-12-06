@@ -55,7 +55,8 @@ saved in `library.json`'s reading fields, so they travel with exports.
 **Export and import.**
 - Export scopes: the whole library, a group, a folder, an author, or selected stories.
 - Export formats: `.fagz`, `.zip` (the same fag-archive content), EPUB (one story, or a ZIP of EPUBs), or a portable
-  HTML library (the fag-archive plus the offline HTML reader, `read.html`).
+  HTML library (the fag-archive plus the offline HTML reader, `read.html`, and the same `themes/` directory
+  the desktop writes, so the exported pages use your themes and offer a theme selector).
 - Files are saved through the system file picker. Archives are built in the cache, every checksum is verified, and only
   then is the file copied to the destination you picked.
 - Import accepts `.fagz`, `.zip` and `.fagtheme` files from the file picker, the menu, or "Open with" / "Share" from
@@ -116,7 +117,7 @@ runtime jar is fetched from the same mirror, because Maven Central rate-limits t
 
 All of these were run in this environment and passed:
 
-- `gradle :core:test`, 15 JUnit tests against `tests/mock_server.py` and a JDK HttpServer:
+- `gradle :core:test`, 16 JUnit tests against `tests/mock_server.py` and a JDK HttpServer:
   - download, validation and re-read; broken downloads (truncated, login page, missing `</html>`, 404) reported as
     failures; fimfetch fallback; flaky-server retry
   - author pagination with authored-only filtering
@@ -128,7 +129,9 @@ All of these were run in this environment and passed:
   - library.json rebuilt from story folders
   - `.fagz` round trip and merge; refusal of newer versions, zip-slip and bad checksums
   - EPUB and HTML exports
-  - theme package round trip and validation
+  - theme package round trip and validation; a `.fagtheme` exported by the desktop imports on Android and the
+    package Android writes back imports on the desktop (`tests/test_themes.py`)
+  - themed HTML export: `themes/` written, CSS byte-identical to the desktop's `themepack.theme_css`
   - URL classification
 - `gradle :app:testReleaseUnitTest`, 13 Robolectric 4.18.1 tests (SDK 35 runtime, native graphics):
   - Library list, search, back clearing the search, and rating / not-downloaded filters

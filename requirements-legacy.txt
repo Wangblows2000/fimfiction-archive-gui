@@ -4,4 +4,5 @@ requests==2.31.0
 urllib3<2
 beautifulsoup4==4.12.3
 certifi
+pycdlib>=1.14       # disc images (ISO 9660 + UDF)
 pyinstaller==5.13.2

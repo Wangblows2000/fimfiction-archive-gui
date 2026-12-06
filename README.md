@@ -1,254 +1,266 @@
-# FAG
+# FAG — Fimfiction Archive
 
-A personal Windows desktop app for archiving Fimfiction stories. It downloads stories, keeps them in an offline library with collections, and has a built-in reader.
+FAG is a personal, offline-first archiver for [Fimfiction](https://www.fimfiction.net) stories. It downloads
+single stories, whole group folders, entire groups and authors' story lists into a local library, then lets you
+organise, read and export them without a connection. It runs on Windows and Linux as a desktop app and on
+Android as a native app. It can also export your archive to portable HTML, EPUB, optical-disc images, a DOS text
+reader and an experimental bootable Sega Dreamcast disc.
 
-* **Downloader**: give it story links, group-folder links or story IDs. It indexes every page of a folder by following the links actually present on each page, so you can review what it found before downloading. Each story is fetched with Fimfiction's own HTML export (`/story/download/<id>/html`). Every download is validated and promoted into place atomically. The queue supports pausing, stopping, retrying, filtering and live progress.
-* **Library**: Fimfiction-style story cards with cover, rating, tags, description, statistics and reading progress, in three views: detailed, grid and compact. It has nested folders, automatic collections, favourites, offline search and combinable filters.
-* **Reading**: a bookshelf dashboard with Continue Reading, Want to Read, Recently Opened, Finished and reading statistics.
-* **Reader**: renders the downloaded HTML with chapter navigation, typography settings, light/sepia/dark themes, bookmarks, highlights and notes, full screen and a distraction-free mode. It resumes exactly where you stopped.
+**Version 2.0.2.** [Changelog](CHANGELOG.md) · **[Building from source → BUILDING.md](BUILDING.md)** ·
+[User guide](docs/USER_GUIDE.md)
 
----
+## Main application
 
-## 1. Installation
+![FAG library in grid view with the Fimfiction Light theme](docs/screenshots/linux/desktop-library-grid.png)
 
-| Build | File | Windows versions |
+## Key features
+
+* **Downloader.** Paste story, group, group-folder or author links, or bare story IDs.
+  - *Index* finds every story, following pagination and nested sub-folders, and lets you review the list before
+    anything is downloaded.
+  - Every download is validated (size, UTF-8, chapter structure, login/Cloudflare/error pages) before it replaces
+    anything.
+  - The queue survives crashes.
+  - When Fimfiction refuses a story, an optional fimfetch.net fallback fetches it.
+* **Library.** Fimfiction-style story cards in detailed, grid and compact views.
+  - Fimfiction folders and groups are kept with their structure; you can also make your own nested folders.
+  - Automatic collections, offline search, and combinable filters for rating, status, tags, characters, length,
+    dates and more.
+* **Reader.** Chapter navigation, typography settings, bookmarks, highlights and notes, full screen and a
+  distraction-free mode. It resumes exactly where you stopped.
+* **Themes.** App-wide themes and a **Custom Theme Editor** covering colours, reader background, typography and
+  logos.
+  - Themes are portable `.fagtheme` files that work on desktop and Android, in exported HTML libraries and on
+    Dreamcast discs.
+* **Export Centre.** ZIP, portable HTML library, EPUB, original HTML, structured archive, Android `.fagz`, and
+  disc images split across CD-R/DVD/BD volumes.
+  - Every export has SHA-256 checksums and is verified after it is written.
+  - Importing an archive never overwrites a story you already have.
+* **Fast with large libraries.** On a 50,000-story test library, the window opens in about 1.2 s and search
+  answers in about 0.4 s ([measurements](docs/PERFORMANCE.md)).
+
+## Supported platforms
+
+**Status key:**
+* **Stable:** built and tested here.
+* **Experimental:** works in testing, but has known gaps or has only been run in an emulator.
+* **Unverified:** built and unit-tested, but never run on the target.
+
+| Platform | File | Status |
 |---|---|---|
-| Modern | `FAG.exe` | Windows 10 and 11, 64-bit |
-| Legacy | `FAG_Legacy.exe` (only if listed in DELIVERY.md) | Windows 7 SP1, 8 and 8.1, 64-bit |
+| Windows 10 / 11 (x64) | `FAG.exe` | **Stable**, tested under Wine only, not on real Windows |
+| Windows 7 SP1 / 8 / 8.1 (x64) | `FAG_Legacy.exe` | **Stable**, tested under Wine only |
+| Linux x86-64 (glibc 2.39+) | `FAG-linux-x86_64`, `FAG-x86_64.AppImage` | **Stable** |
+| Android 5.0+ | `FAG-Reader.apk` | **Unverified** on devices: built, linted and tested on the JVM (29 tests), never run on a phone or emulator |
+| Exported HTML library | `index.html` | **Stable** in Chromium; the legacy no-JavaScript pages were checked in Dillo, NetSurf, lynx and links |
+| MS-DOS / FreeDOS | `DOS/` in an export | **Experimental**, tested in DOSBox |
+| Sega Dreamcast | bootable `.cdi` | **Experimental**, tested in the Flycast emulator only, never on a console |
+| macOS | none | Not built. Running from source may work, but has not been tested |
+| Windows XP | none | Not supported ([why](docs/COMPATIBILITY.md#windows-toolchains)) |
 
-There is no installer. Put the `.exe` in a folder of its own, for example `C:\FAG\`, and run it. Everything the app writes stays next to the exe:
+Details for each target are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-```
-FAG\
-├── FAG.exe
-├── stories\<Story Title>\story.html, cover.jpg, metadata.json, versions\ (older copies)
-├── database\library.db
-├── settings\settings.json, cookies.json, webprofile\ (built-in browser profile)
-├── logs\application.log
-└── backups\  (daily automatic database backups, keeps 7)
-```
+## Download and installation
 
-The exe is a single file that unpacks itself on every start, so the first launch takes 5–15 seconds. Windows SmartScreen may warn about an unsigned app. Choose *More info → Run anyway*.
+Pre-built files are published as assets on the repository's GitHub **Releases** page. If no release is listed
+there yet, build them yourself with [BUILDING.md](BUILDING.md), or run from source:
+`pip install -r requirements.txt`, then `python main.py`.
 
-## 2. First-time setup
+* **Windows:**
+  - Put `FAG.exe` (or `FAG_Legacy.exe` on Windows 7/8) in a folder of its own, for example `C:\FAG\`, and run it.
+    There is no installer.
+  - The single-file exe unpacks itself on every start, so the first launch can take 5–15 s.
+  - SmartScreen may warn because the exe is unsigned. Choose *More info → Run anyway*.
+* **Linux:**
+  - Run `chmod +x FAG-x86_64.AppImage`, then `./FAG-x86_64.AppImage`.
+  - The AppImage needs `libfuse2`. Without it, run it with `--appimage-extract-and-run`.
+  - The plain `FAG-linux-x86_64` binary works the same way.
+* **Android:**
+  - Copy `FAG-Reader.apk` to the phone and allow installing from that source.
+  - The APK is signed with a debug key. See [Android application](#9-android-application).
 
-1. Start the app. With an empty library it opens on the **Downloader**.
-2. Open **Settings (gear icon) → Downloads** and check:
-   * *Parallel downloads*: default 2. Keep this low to be polite to the site.
-   * *Delay between requests*: default 1 s.
-   * *Story folder*: defaults to `stories\` next to the exe.
-   * *Fall back to fimfetch.net*: on by default (see §4).
-3. If you want mature or members-only stories, log in first (§3).
+All builds keep their data **next to the program file**; nothing is installed system-wide. See
+[Data storage and privacy](#11-data-storage-and-privacy).
 
-## 3. Authentication
+## Getting started
 
-You only need an account for mature stories and stories hidden from guests. Your password is never stored; only session cookies are kept.
+1. Start FAG. With an empty library it opens on the **Downloader**.
+2. Paste a link, for example a story (`https://www.fimfiction.net/story/<id>/…`), a group folder
+   (`…/group/<id>/folder/<id>/…`), a group (`…/group/<id>/…`) or an author (`…/user/<id>/…`).
+3. Press **Index** to review what was found, then **Download selected**. **Download all** indexes and downloads in
+   one go.
+4. Open the **Library**. Click a story to read it, right-click for more actions, and drag stories into folders.
+5. To change the look, open **Settings → Appearance**. Pick a theme there, or open the **Custom Theme Editor**.
+6. To make a copy for another device, use **Export**. Pick the content and the format, then press **Export**.
 
-* **Recommended:** go to *Settings → Account → Log in with built-in browser* and log in on fimfiction.net in the window that opens. The downloader shares that browser's cookies.
-* **Username/password:** uses the site's own login form endpoint. This is best effort: if the site asks for a browser check, use the built-in browser instead.
-* **Cookie import:** paste a `name=value; …` cookie header, or pick a Netscape `cookies.txt` exported from your usual browser.
-* *Check login status* shows whether the session works. *Log out* clears every stored cookie.
+Mature and members-only stories need you to log in: use *Settings → Account → Log in with built-in browser*.
+FAG never bypasses Cloudflare checks. If a check appears, complete it yourself in the built-in browser.
+Every step is explained in the [user guide](docs/USER_GUIDE.md).
 
-**Cloudflare browser checks.** Fimfiction sometimes answers automated clients with a "Just a moment…" Cloudflare page. The app detects this and never saves that page as a story. With *Connection: Automatic*, it then sends requests through the built-in browser session instead. If a check is still needed, a banner asks you to open the built-in browser, complete the check yourself and press *Done*, then use *Retry failed*. The app never tries to bypass the check automatically, and TLS certificate verification is never disabled.
+## Screenshot gallery
 
-## 4. Downloading folders and stories
+All screenshots are real captures of FAG running on invented demo data. No real stories or user data appear in
+them.
 
-1. Paste one or more links into the box. Mixed lists work: group folders such as `https://www.fimfiction.net/group/198207/folder/80431/one-human-in-equestria`, story links, or bare story IDs.
-2. Pick one of two buttons:
-   * **Index** finds every story on every page of the folder without downloading anything. The *Discovered stories* table shows cover, title, author, rating, tags, word and chapter counts, and whether each story is already archived. Choose stories with the check boxes (*Select all / Only new / Select none*), then press **Download selected**.
-   * **Download all** indexes and downloads everything in one go.
-3. The **queue** shows cover, story, rating, words, status, real transfer progress (from Content-Length when the server sends it, otherwise estimated from the word count), speed and details.
-   * Click a statistic tile, such as *Failed*, to filter the queue. You can also use the filter menu and the *Find in queue* box. Click a column header to sort.
-   * Select a failed row to see the full error message below the table. *Copy* puts it on the clipboard.
-   * *Select all, Retry selected, Remove selected, Pause/Resume, Stop all* and *Clear completed* act on the queue.
-4. A folder is imported as a **Fimfiction folder** collection in the Library. Right-click it and choose *Check Fimfiction folder for new stories* to pick up stories added later.
-
-**Reliability rules:**
-* Each download streams into a `.part` file. It must pass validation before it becomes `story.html`. Validation checks the exact byte count against Content-Length, that the UTF-8 does not end mid-character, the `</html>` terminator, a single `<body>`, balanced `<article>` chapters, the expected chapter count, and that the file is not a login, Cloudflare, 404 or error page. Only then is it written with a temp-file + `os.replace` swap.
-* `.part` files are never renamed into place unvalidated. Leftovers are deleted at startup.
-* Network errors, 5xx responses, 429 and incomplete transfers are retried with backoff (*Settings → Automatic retries*). Errors that will not go away (404, login required) are not retried.
-* Stories already archived are skipped. Duplicate links in one submission are de-duplicated.
-* After a crash or exit, interrupted downloads are re-queued and interrupted folder indexing resumes from its saved cursor.
-* Re-downloading a story keeps the previous copy in `versions\`.
-* **fimfetch.net fallback:** if Fimfiction refuses a story (deleted, hidden, login or browser check), or a transfer is still incomplete after the last retry, the same HTML export is fetched from `https://fimfetch.net/download_story.php?story=<id>&html`. It passes the same validation, except the chapter count, because the archive copy can be older. Such stories are labelled *fimfetch copy* in the Library. You can turn this off or change the address in Settings.
-
-## 5. Library organisation
-
-* **Views:** *Detailed* (Fimfiction story boxes), *Grid* (large covers) and *Compact* (dense rows for big archives). The buttons are at the right of the toolbar, and your choice is remembered.
-* **Open a story:** click a card. Use Ctrl- or Shift-click to select several stories, or drag them to a folder.
-* **Right-click a story:** Open/Continue reading, Add to favourites, Add to/Move to folder, Remove from this folder, Reading status, Check for updates, Refresh metadata, Download again/Download update, Open story on Fimfiction, Show files, Remove from library.
-* **Collections panel:**
-  * *All stories*.
-  * *Automatic Collections*: Favourites, Unread, Currently reading, Completed stories, Recently downloaded (30 days), Long stories (100k+ words), and Updates available (shown when there are any).
-  * *Fimfiction folders*, which preserve the original folder.
-  * *My folders*, which can be nested. Right-click for *New subfolder, Rename, Move into, Delete*.
-* **Folders:** drag stories onto a folder to add them, or hold **Shift** while dropping to move them. One story can sit in several folders without duplicating files. Deleting a folder never deletes its stories, and its sub-folders move up one level. Each folder remembers its own sort order.
-* **Search:** the top bar and the Library search box both search titles, authors, descriptions, tags, genres and characters, offline, as you type.
-* **Filters:** the *Filters* button opens a right-hand panel. It covers rating, completion status, reading status, genre, tag, character, author, word range, chapter range, download date range, favourites only, updates available, and including stories not yet downloaded. Filters combine with each other and with search. Each active filter shows as a chip above the list, with ✕ to remove it and *Clear all* to remove every filter.
-* **Random story:** picks a random story from what is currently shown, so it respects search and filters.
-* **Sorting:** name, author, word count, rating, download date, publication date, last update, chapter count, reading progress, completion status, likes, last opened, and folder order.
-
-## 6. Reading
-
-* Opening a story adds it to **Reading → Currently Reading**. The most recently opened story is featured at the top with a *Continue Reading* button.
-* The shelves scroll sideways. Right-click a book to change its shelf or toggle it as a favourite.
-* *Reading statistics* shows total reading time, estimated words read, stories finished, a monthly activity chart and recent reading sessions.
-* **Reader controls:**
-  * Back.
-  * Contents/notes panel (Ctrl+T).
-  * Previous chapter, chapter list, next chapter (Ctrl+←/→).
-  * Bookmark (Ctrl+B).
-  * Highlight the selected text with an optional note (Ctrl+H).
-  * **Aa** for typography: font, size, line spacing, paragraph spacing, text width, indent, and light, sepia or dark theme.
-  * Distraction-free mode (F10).
-  * Full screen (F11).
-  * Space and PgUp/PgDn page through the text. Ctrl +/− changes the font size. Esc steps back out.
-* The footer shows progress through the chapter and through the whole story separately.
-* **Position saving:** the position is stored as *chapter + fraction of the chapter*, so it survives font and width changes. It is saved at most every 5 seconds while you scroll, straight after a chapter jump, and when you close the reader. Reading time only counts while the window is active and you have scrolled within the last 2 minutes. A story counts as finished at the end of the last chapter.
-
-## 7. Settings
-
-| Tab | Contains |
+| | |
 |---|---|
-| Downloads | Story folder, parallel downloads, automatic retries, request delay, timeout, connection mode (automatic, direct or built-in browser), fimfetch fallback, covers, full metadata from story pages, skip already-archived stories, mature content |
-| Account | Login status, browser login, username/password login, cookie import, log out |
-| Appearance | Light or dark theme, text size, default sort |
-| Reader | Same options as the reader's **Aa** popup |
-| Library & recovery | See §8 |
+| ![Library, detailed view](docs/screenshots/linux/desktop-library-detailed.png) Library, detailed view | ![Group overview](docs/screenshots/linux/desktop-group-overview.png) Group with nested folders |
+| ![Reader](docs/screenshots/linux/desktop-reader.png) Reader | ![Reading dashboard](docs/screenshots/linux/desktop-reading-dashboard.png) Reading dashboard |
+| ![Downloader queue](docs/screenshots/linux/desktop-downloader-queue.png) Downloader queue | ![Export Centre](docs/screenshots/linux/desktop-export-centre.png) Export Centre |
+| ![Custom Theme Editor](docs/screenshots/linux/desktop-theme-editor.png) Custom Theme Editor | ![Midnight Library theme](docs/screenshots/linux/desktop-theme-midnight-library.png) Midnight Library theme |
+| ![Reader with the Midnight Library theme](docs/screenshots/linux/desktop-reader-midnight-library.png) Themed reader | ![Dark theme](docs/screenshots/linux/desktop-theme-dark.png) Fimfiction Dark |
+| ![Windows build under Wine](docs/screenshots/windows/windows-library.png) `FAG.exe` under Wine | ![Exported HTML library](docs/screenshots/linux/html-reader-index-midnight.png) Exported HTML library, themed |
+| ![Legacy HTML in NetSurf](docs/screenshots/linux/html-reader-netsurf-legacy.png) Legacy HTML in NetSurf (no JavaScript) | ![Android library](docs/screenshots/android/phone-library.png) Android library (JVM-rendered) |
+| ![Dreamcast library](docs/screenshots/dreamcast/flycast-library-midnight.png) Dreamcast reader in Flycast | ![DOS reader](docs/screenshots/dos/dosbox-reading.png) DOS reader in DOSBox |
 
-Settings save automatically to `settings\settings.json`. A corrupt settings file is renamed to `.corrupt` and the defaults are used.
+More screenshots:
+* [docs/screenshots/linux](docs/screenshots/linux)
+* [windows](docs/screenshots/windows)
+* [android](docs/screenshots/android): rendered by Robolectric, not on a device; see its README
+* [dreamcast](docs/screenshots/dreamcast)
+* [dos](docs/screenshots/dos)
 
-## 8. Backup, restore and recovery
+## Export formats
 
-*Settings → Library & recovery* offers:
-* **Back up database now / Restore database from backup.** A safety copy of the current database is always made before a restore, and the backup must pass `PRAGMA integrity_check` first.
-* **Full backup / Restore full backup:** a zip containing the database (library, folders, reading progress, bookmarks and notes), `settings.json` and a JSON export. Story files are not included; copy the `stories` folder yourself.
-* **Export library metadata** as JSON or CSV.
-* **Check library consistency:** database integrity, leftover partial files, stories whose files are missing (marked *failed* so you can re-download them), story folders that are not in the library, and duplicate story folders.
-* **Validate all archived files:** re-runs the download validation on every `story.html`.
-* **Rebuild library index from disk:** re-imports every valid `stories\*\story.html` together with its `metadata.json`, for example after moving the folder or losing the database.
-* **Check all stories for updates:** compares the live chapter and word counts and update date with your copy and flags stories that have new chapters.
-* **Refresh metadata for all stories**, and **Retry all failed downloads**.
-
-Automatic protection: a daily database backup (the last 7 are kept), consistency checks at startup, and crash logs in `logs\application.log`.
-
-## 9. Rebuilding the executable
-
-You need Windows 10/11 x64 and Python 3.12 (64-bit).
-
-```bat
-cd fimfiction_archive
-py -3.12 -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m pytest -q tests\test_backend.py
-pyinstaller --noconfirm --clean build\FimfictionArchive.spec
-```
-
-The result is `dist\FAG.exe`. Check it with `dist\FAG.exe --selftest`, which writes `logs\selftest.json`.
-
-For the legacy build (Windows 7 SP1+), use Python **3.8.10 x64**, `pip install -r requirements-legacy.txt`, then `pyinstaller --noconfirm --clean build\FAG_Legacy.spec`. The app's `app/qt.py` shim selects PySide2 automatically.
-
-Run the tests on any OS with a display, or with `xvfb-run` on Linux:
-
-```bash
-python -m pytest -q tests/
-```
-
-`tests/mock_server.py` is a local imitation of Fimfiction. It reproduces the real markup and adversarial cases: irregular pagination, truncated transfers, login pages served with HTTP 200, flaky 500 errors, a missing `</html>`, 404s and the fimfetch fallback. Run `python tests/mock_server.py 8765` for manual testing, then `FAG.exe --base-url http://127.0.0.1:8765`.
-
-## 10. Windows compatibility
-
-| | Modern build | Legacy build | Windows XP |
-|---|---|---|---|
-| Runtime | CPython 3.12, 64-bit | CPython 3.8.10, 64-bit | CPython 3.4.4 is the last release that runs on XP |
-| GUI | PySide6 / Qt 6.8 | PySide2 / Qt 5.15 | Qt 5.6 was the last Qt with XP support; PySide2 needs Qt 5.12 or later |
-| Embedded browser | QtWebEngine 6.8 (Chromium 122) | QtWebEngine 5.15 (Chromium 83) | QtWebEngine has never supported XP; QtWebKit is only in Qt 5.5 |
-| TLS / certificates | OpenSSL 3.0 + certifi CA bundle | OpenSSL 1.1.1 + certifi | XP's SChannel has no TLS 1.2 by default and an outdated root store |
-| SQLite | 3.4x with JSON1 | see BUILD_LOG.md | Python 3.4's SQLite lacks JSON1, which the tag filters use |
-| Packager | PyInstaller 6.11 | PyInstaller 5.13 | PyInstaller 3.4 was the last for Python 3.4 |
-
-**Why there is no XP build.** No combination of maintained components runs this app on XP:
-
-* **Runtime.** The newest Python for XP (3.4.4) cannot run the code base as written. It lacks postponed annotations and newer standard-library APIs. Its SQLite has no JSON1 extension, and current `requests`, `urllib3`, `beautifulsoup4` and `certifi` no longer support it.
-* **GUI and reader.** The last XP-capable Qt (5.6) has no supported Python bindings with the Chromium-based QtWebEngine the reader depends on.
-* **HTTPS.** A legitimate XP HTTPS stack would mean bundling OpenSSL 1.0.2 with a current CA file, both end-of-life, and Cloudflare's checks would still require a modern browser engine.
-* **Testing.** An XP build could not be tested here, so it would be untested.
-
-The project brief ruled out shipping a broken XP build or weakening certificate checks. The app does include a non-WebEngine reader fallback (QTextBrowser) and a Qt5/Qt6 shim, so a community XP port would start from those.
-
-## 11. Known limitations
-
-* Live Fimfiction could not be reached from the build machine: Cloudflare answered every request with a browser challenge. Folder and story parsing was therefore developed against the documented Fimfiction markup and verified with a faithful local mock. The real fimfetch.net export format *was* verified with a live 1.17 MB, 64-chapter story. If Fimfiction changes its markup, the parser falls back to generic `/story/<id>` link discovery.
-* The username/password login uses the site's AJAX endpoint and may stop working if the site changes. Browser login is the reliable path.
-* Highlights are drawn inline only in the QtWebEngine reader. In the QTextBrowser fallback they are listed in the notes panel.
-* The single-file exe unpacks to a temporary folder on every launch (5–15 s on the first run).
-
-## 12. Linux builds
-
-| File | Notes |
-|---|---|
-| `FAG-linux-x86_64` | Single-file executable. Run `chmod +x` on it, then `./FAG-linux-x86_64`. Data is stored next to it. |
-| `FAG-x86_64.AppImage` | Run `chmod +x` on it, then `./FAG-x86_64.AppImage`. Data is stored next to the .AppImage file. |
-
-Both builds were made on Ubuntu 24.04 with Python 3.13 and PySide6. They need x86-64 Linux with **glibc 2.39 or newer**, for example Ubuntu 24.04+, Debian 13, Fedora 40+ or Arch. The AppImage needs FUSE 2 (`libfuse2`). Without it, run `./FAG-x86_64.AppImage --appimage-extract-and-run`. If the embedded browser fails to start inside a sandboxed container, set `QTWEBENGINE_DISABLE_SANDBOX=1`.
-
-To rebuild: `build/linux/build_linux.sh` (needs `appimagetool` on PATH).
-
-## 13. Groups and authors (v1.3–2.0)
-* **Groups:** paste a group link (e.g. `https://www.fimfiction.net/group/824/twilights-library`). *Index* reads the group page and its folder-list pages, then every folder and, recursively, every sub-folder. It shows the result for review; *Download all* starts only after indexing completes successfully. The group's identity always comes from the requested id: the page's URL and canonical id must match it, and "Similar groups" boxes are ignored. A single folder link (`/group/<id>/folder/<id>/…`) is indexed under its own group with its sub-folders.
-* **Authors:** paste a profile link (`https://www.fimfiction.net/user/<id>/<name>`). Every page of the user's story list is indexed, and only stories whose author link carries that user id are kept. They appear under **Authors** in the Library. Right-click an author to refresh it or to download only new stories.
-* **Images:** group icons, banners, folder and description images and author avatars are downloaded once, keyed by URL hash, into `stories/_groups` and `stories/_authors`, and shown from there, so they work offline.
-* **Tag blacklist** (Settings → Downloads, off by default): matching stories are not downloaded from any entry point. They stay listed and marked *Excluded* with the tags responsible. Right-click → *Download anyway* overrides it for that story. Archived stories are never changed.
-
-## 14. Export Centre
-The **Export** page (sidebar, below Reading) exports the whole archive, the stories selected in the Library, a group, a folder or sub-folder, or an author.
-
-| Format | Result |
-|---|---|
-| ZIP archive | `.zip` in the unified format, with the HTML readers |
-| Portable HTML library | folder; open `index.html` in any browser, offline |
-| EPUB | one EPUB 3 per story (chapters, cover, title/author/description/tags) plus `fag-export.json` |
-| Original HTML files | `Author - Title (id).html` copies plus `fag-export.json` |
-| Structured archive | unified-format folder (stories, metadata, images, folder relationships) |
-| Android archive | `.fagz`, imported by the Android app |
-| Disc-ready | ISO images, split into volumes |
-
-Before exporting, the page shows the story count, estimated size, free space and, for discs, the number of discs. Exports run in the background with progress and *Cancel*. Every export writes a manifest with SHA-256 checksums and is verified afterwards. Original story files are never changed; the reader-enabled `read.html` files are separate copies. *Import archive…* merges any FAG archive into the library without overwriting anything.
-
-## 15. Optical discs
-Presets: CD-R 700 MB, DVD-R 4.7 GB, DVD-DL 8.5 GB, BD-R 25 GB, BD-XL 100/128 GB, or a custom size. FAG plans the volumes so that no story is split, builds `NAME_01_of_03.iso` (ISO 9660:1999 + Rock Ridge + UDF 2.60) with `.sha256` files and `NAME_volumes.json`, then reads every file back out of each image to verify it. *Burn disc image…* opens the Windows Disc Image Burner, or Brasero/K3b/Xfburn on Linux. **FAG prepares and verifies the images; it cannot confirm that a physical disc was burned correctly.** Check a burned disc by importing it.
-
-## 16. Standalone readers (offline only; no downloader, accounts or indexing)
-| Reader | Targets | Notes |
+| Format | Result | Status |
 |---|---|---|
-| Modern HTML (`index.html`) | Windows 10/11, Vista/7/8, **Windows XP with Firefox ESR 52 or Chrome 49**, Linux (old and new), FreeBSD, macOS, Android browsers | ES5 JavaScript: search, sort, rating filter, groups/folders/authors tree, covers, reading position and bookmarks (stored in browser localStorage) |
-| Legacy static HTML (`legacy/`) | **Windows 9x** (IE4+/Netscape), old Linux, text browsers | no JavaScript: story table, folder pages, links to the stories; no search or progress |
-| DOS text (`DOS/`) | **MS-DOS / FreeDOS** | 8.3 names, CP437 plain-text stories, `INDEX.TXT`, `READ 0001` via `READ.BAT` (uses `MORE`) |
-| Android app (`android/FAG-Reader.apk`) | Android 5.0+ | native reader, §17 |
+| ZIP archive | `.zip` in the unified [fag-archive format](docs/ARCHIVE_FORMAT.md), with the HTML readers | Stable |
+| Portable HTML library | Folder; open `index.html` in any browser, offline, with a theme selector | Stable |
+| Legacy static HTML | `legacy/` pages that need no JavaScript (old browsers, text browsers) | Stable |
+| EPUB | One EPUB 3 per story, plus `fag-export.json` | Stable |
+| Original HTML files | `Author - Title (id).html` copies, plus `fag-export.json` | Stable |
+| Structured archive | Unified-format folder | Stable |
+| Android archive | `.fagz` for the Android app | Stable (format); app unverified on devices |
+| Disc images | ISO 9660 + UDF volumes for CD-R 700 MB, DVD-R 4.7 GB, DVD-DL 8.5 GB, BD-R 25 GB, BD-XL 100/128 GB or a custom size | Stable (images verified); burning not verifiable by FAG |
+| DOS text reader | `DOS/`: 8.3 names, CP437 text, `READ.BAT`, `PAGER.COM` | Experimental |
+| Sega Dreamcast | Bootable `.cdi` (about 650 MB maximum) | Experimental, emulator only |
 
-The HTML readers are one implementation shared by every OS with a browser. FAG does not ship separate native executables for XP, 9x, DOS or FreeBSD: a native GUI for DOS or 9x is not practical, and the browser and text readers are the closest working alternatives. The full FAG desktop app remains Windows 10/11 (and 7 SP1+ legacy) and Linux.
+Before exporting, the page shows the story count, estimated size, free space and, for discs, the number of
+volumes. Original story files are never modified.
 
-## 17. Android app (`android/`)
-A native Java app for Android 5.0+, with no third-party libraries. It imports `.fagz`/`.zip` archives from files or USB storage (Storage Access Framework), or from the desktop over Wi-Fi (*Export → Send to Android over Wi-Fi* shows the address). The re-import of an identical archive is detected. Features:
-* Library with covers, search, sort (title, author, words, updated, progress) and rating filter.
-* Collections tree (groups → folders → sub-folders, authors, user folders).
-* Reader with chapter list, bookmarks, text size, font, margins and line spacing, sepia/light/dark themes and orientation lock. The position is saved every 4 s and on leaving.
-* Works fully offline: remote images are blocked unless enabled, and no account is needed.
+## Android application
 
-Build it with `cd android && gradle assembleRelease`, which needs Android SDK 34 (set `sdk.dir` in `local.properties`). The APK is signed with a debug key; sign it with your own key for distribution.
+FAG for Android is a native app with no WebView-wrapped UI. It has six sections: **Library, Download, Groups,
+Authors, Reading and Export**.
 
-## 18. Architecture notes
-The Python code was reviewed for moving parts into C/C++. The hot paths are SQLite (already C), zlib/ZIP (C), SHA-256 (C, via hashlib) and Qt (C++). A port would add a native toolchain to three platforms with no measurable gain, so none was made. Measured on a synthetic 25,000-story library: full list 0.65 s, two-term search 0.035 s, tag+rating filter 0.08 s, folder sorted by words 0.23 s, automatic-collection counts 0.04 s. ZIP and ISO exports stream files from disk; they are not held in memory.
+* It indexes and downloads stories, groups, nested folders and authors on the phone, with the same validation and
+  rules as the desktop. A foreground service keeps the queue running.
+* The library and reader work fully offline.
+* Imports and exports `.fagz`/`.zip` archives. A desktop can send one over Wi-Fi with *Export → Send to Android
+  over Wi-Fi*.
+* Themes: imports and exports `.fagtheme` files, with an editor. HTML exports carry the same `themes/` directory
+  as the desktop.
+* Phones get a bottom bar; tablets and landscape get a side rail and grid.
 
-## 19. Known limitations (v2.0)
-* Live fimfiction.net could not be reached from the build machine (Cloudflare). Group, folder and author parsing is verified against a local mock of the markup, not the live site.
-* The Android APK was built and its archive code tested on the JVM; its screens were **not** run on a device or emulator (no hardware virtualisation available).
-* Windows builds were produced and smoke-tested under Wine, not on real Windows.
-* EPUB export does not embed remote images inside chapters; it keeps their alt text.
+**Status: unverified on devices.** The build machine has no hardware virtualisation, so the app was tested only
+on the JVM: 16 core tests against the mock server and 13 Robolectric UI tests. The screenshots are JVM renders.
+The foreground service, file pickers, notifications and the in-app browser's Cloudflare flow have not been
+checked on a real Android system. Details are in [android/README.md](android/README.md).
 
-## 20. EXPERIMENTAL — Sega Dreamcast export (v2.0.1)
-*Export → Format → "EXPERIMENTAL — SEGA DREAMCAST (bootable .cdi)"* builds a self-booting `.cdi` containing the FAG Reader for Dreamcast (KallistiOS, C) and the selected content: the whole archive, selected stories, a group, a folder or sub-folder, or an author. Before exporting, the page shows the estimated size against the about 650 MB that fits on a self-boot CD. The disc tool is bundled for Windows and Linux. Controller reference, disc layout, build steps, Flycast testing and limitations: see `dreamcast/README.md`. The reader has been tested in Flycast only, not on real hardware.
+| | | |
+|---|---|---|
+| ![Android library](docs/screenshots/android/phone-library.png) | ![Android group](docs/screenshots/android/phone-group.png) | ![Android themes](docs/screenshots/android/phone-themes.png) |
 
-## 21. DOS reader fix (v2.0.1)
-`READ.BAT` now uses its own `PAGER.COM` (668 bytes, `app/export/dos/pager.asm`) instead of `MORE`, which DOSBox does not provide. Keys: Space/PgDn next, B/PgUp back, Home first, Q quit. Tested in DOSBox 0.74.
+## Dreamcast and DOS experimental builds
+
+**Sega Dreamcast (experimental).**
+* *Export → EXPERIMENTAL — SEGA DREAMCAST* builds a self-booting `.cdi` disc image. It contains a KallistiOS
+  reader and your selected stories.
+* The reader has a library with covers, collections, search, chapters, bookmarks, text sizes and up to 16 themes
+  from the desktop.
+* Progress and the theme are saved to the VMU.
+* Tested in the Flycast emulator only. It has never run on a real console or a burned CD-R.
+* See [dreamcast/README.md](dreamcast/README.md).
+
+![Dreamcast reader in Flycast](docs/screenshots/dreamcast/flycast-reader-midnight.png)
+
+**DOS (experimental).**
+* Every archive export can include a `DOS/` folder: CP437 plain-text stories with 8.3 names, `INDEX.TXT`,
+  `READ.BAT` and a 668-byte pager (`PAGER.COM`).
+* Run `READ 0001` to read story 1. In the pager, Space moves to the next page, B to the previous one and Q quits.
+* Tested in DOSBox 0.74 only.
+
+## Data storage and privacy
+
+* **Everything stays local.** Data is kept next to the program file:
+  - `stories/` holds the story files, covers and cached group and author images;
+  - `database/library.db` holds the library;
+  - `settings/` holds settings, cookies and the built-in browser profile;
+  - `logs/` and `backups/` hold logs and daily database backups.
+* FAG has no telemetry, no analytics and no update check. It contacts only Fimfiction (the site and the image
+  addresses its pages link to, for covers and group or author images), and fimfetch.net if the fallback is enabled.
+* **Passwords are never stored.** Only session cookies are kept, in `settings/`. *Log out* deletes them.
+* HTTPS certificate verification is always on and cannot be turned off.
+* The Android app keeps its library in its private app storage. Wi-Fi transfer is off until you open that screen,
+  and each session uses a random token.
+* Exports contain your library and, in `library.json`, your reading progress and bookmarks. They do not contain
+  cookies or settings. Think about that before sharing an export.
+
+## Known limitations
+
+* **Live Fimfiction was not reachable from the build machine.** Cloudflare challenged every request, so parsing is
+  verified against a faithful local mock and not the live site. If the site's markup changes, indexing may need an
+  update.
+* **Windows builds were tested under Wine, not on real Windows.**
+* **The Android app has never run on a device or emulator.** See [above](#9-android-application).
+* **The Dreamcast reader was tested in Flycast only.**
+  - Self-boot CD-Rs do not boot on every console revision.
+  - The reader shows no images inside stories and no bold or italic text.
+  - CJK text shows as boxes.
+  - One disc only (about 650 MB).
+* **Disc images are verified, burned discs are not.** FAG cannot check a physical disc. Import a burned disc to
+  check it.
+* EPUB export keeps the alt text of remote images inside chapters rather than embedding the images.
+* The username/password login uses the site's own endpoint and may stop working if the site changes. Browser login
+  is the reliable path.
+* Linux binaries need glibc 2.39 or newer. Older systems can run from source.
+* No Windows XP build ([why](docs/COMPATIBILITY.md#windows-toolchains)). No macOS build.
+* The Windows exe and the Android APK are not code-signed.
+
+## FAQ and troubleshooting
+
+**The download stopped with "browser check" or "Cloudflare".** Open *Settings → Account → Log in with built-in
+browser* and complete the check yourself, then press *Retry failed*. FAG will not bypass it.
+
+**A story failed with "login required".** It is mature or members-only. Log in with the built-in browser.
+
+**The first start of `FAG.exe` is slow.** The single-file exe unpacks itself each time. Later starts are faster.
+
+**Windows says the app is unrecognised.** The exe is unsigned. Choose *More info → Run anyway*.
+
+**The AppImage does not start.** Install `libfuse2`, or run it with `--appimage-extract-and-run`. In a container or
+as root, set `QTWEBENGINE_DISABLE_SANDBOX=1`.
+
+**I moved the folder, or lost the database.** *Settings → Library & recovery → Rebuild library index from disk*
+re-imports every valid story file.
+
+**Will importing an archive overwrite my stories?** No. Imports only add stories and files you don't already have.
+
+**The exported HTML page ignores my theme choice.** Some browsers block `localStorage` for `file://` pages. FAG then
+falls back to a cookie. If both are blocked, the page uses the theme chosen at export.
+
+**How do I check an export?** Every export is verified automatically. *Import archive…* also verifies the
+checksums before merging.
+
+More help is in the [user guide](docs/USER_GUIDE.md) and in [BUILDING.md → Troubleshooting](BUILDING.md#troubleshooting).
+
+## Documentation and issue reporting
+
+| Document | Contents |
+|---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Every feature of the desktop app in detail |
+| [BUILDING.md](BUILDING.md) | Building for Windows, Linux, Android, Dreamcast and DOS; packaging; tests; troubleshooting |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
+| [docs/ARCHIVE_FORMAT.md](docs/ARCHIVE_FORMAT.md) | The shared `fag-archive` format used by every export, Android and the readers |
+| [docs/THEME_FORMAT.md](docs/THEME_FORMAT.md) | The `.fagtheme` package format and per-platform support |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | What runs where, what was tested, and why there is no XP build |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Benchmark method and before/after results at 1k–50k stories |
+| [docs/TEST_REPORT.md](docs/TEST_REPORT.md) | What was tested for 2.0.2, how, and what was not |
+| [android/README.md](android/README.md), [dreamcast/README.md](dreamcast/README.md) | Platform details |
+
+**Reporting an issue.** Open an issue on the GitHub repository and include:
+* the FAG version (the `Starting FAG …` line in `logs/application.log`) and the platform;
+* the steps to reproduce the problem;
+* the relevant part of `logs/application.log`.
+
+Remove story titles, cookies or anything personal from the log before posting it. Never post `settings/cookies.json`.

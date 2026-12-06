@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import os
 import threading
@@ -539,6 +540,42 @@ def test_archive_export_verify_import(env, tmp_path):
     g2 = [f for f in db2.list_folders() if f.get("ff_folder_id") == 5][0]
     assert db2.get_folder(g2["parent_id"])["ff_folder_id"] == 3 and db2.get_reading(102)["percent"] == 40.0
     assert archive.import_archive(db2, s2, out_zip)["skipped_existing"] == r["added"]   # no duplicates
+    # refused as a whole: tampered directory archive (from above), missing manifest, traversal paths
+    db3 = Database(str(tmp_path / "db3.db"))
+    s3 = Settings(str(tmp_path / "s3.json"))
+    with pytest.raises(ValueError, match="checksum"):
+        archive.import_archive(db3, s3, d)
+    assert db3.get_story(101) is None
+    os.remove(os.path.join(d, "fag-archive.json"))
+    with pytest.raises(ValueError, match="fag-archive.json"):
+        archive.import_archive(db3, s3, d)
+    escape = tmp_path / "escaped.html"
+    for bad_path in ("../../escaped.html", "/tmp/escaped.html", "a\\..\\..\\escaped.html", "C:/escaped.html"):
+        evil = str(tmp_path / "evil.zip")
+        with zipfile.ZipFile(out_zip) as zin, zipfile.ZipFile(evil, "w") as zout:
+            lib = json.loads(zin.read("library.json"))
+            lib["stories"][0]["html_path"] = bad_path
+            body = json.dumps(lib).encode()
+            m = json.loads(zin.read("fag-archive.json"))
+            for e in m["files"]:
+                if e["path"] == "library.json":     # consistent manifest: only the path check can catch it
+                    e["sha256"], e["size"] = hashlib.sha256(body).hexdigest(), len(body)
+            for n in zin.namelist():
+                if n not in ("library.json", "fag-archive.json"):
+                    zout.writestr(n, zin.read(n))
+            zout.writestr("library.json", body)
+            zout.writestr("fag-archive.json", json.dumps(m))
+        with pytest.raises(ValueError, match="unsafe"):
+            archive.import_archive(db3, s3, evil)
+        assert not escape.exists() and db3.get_story(101) is None
+    # a manifest entry pointing outside the archive is refused too
+    with zipfile.ZipFile(out_zip) as zin, zipfile.ZipFile(evil, "w") as zout:
+        m = json.loads(zin.read("fag-archive.json"))
+        m["files"].append({"path": "../outside.txt", "size": 1, "sha256": "0" * 64})
+        for n in zin.namelist():
+            zout.writestr(n, zin.read(n) if n != "fag-archive.json" else json.dumps(m))
+    with pytest.raises(ValueError, match="unsafe"):
+        archive.import_archive(db3, s3, evil)
 
 
 def test_disc_split_and_verify(env, tmp_path):

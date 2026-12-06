@@ -14,6 +14,7 @@ stories/<dir>/read.html         (HTML reader only) a copy of story.html with the
 stories/_groups/<gid>/img-<sha1-16>.<ext>    cached group icon, banner and description images
 stories/_authors/<uid>/img-<sha1-16>.<ext>   cached author avatar
 index.html, reader/  legacy/  DOS/  android/   optional standalone readers
+themes/              (HTML and legacy readers only) installed themes, see below
 ```
 
 ## fag-archive.json
@@ -43,6 +44,30 @@ index.html, reader/  legacy/  DOS/  android/   optional standalone readers
 * `authors[]`: `id` (Fimfiction user id), `name, url, avatar_url, avatar_path, description_html, date_indexed`.
 * In `description_html`, cached images appear as `src="ffa-local:<path under stories/>"`; the original URL is
   kept in `data-original`.
+
+## themes directory
+Written once per export whenever an HTML or legacy reader is included (desktop `app/export/themepack.py`,
+Android `net.fag.core.ThemePack`; both produce the same CSS for the same theme).
+
+| path | content |
+|---|---|
+| `themes/themes.js` | `window.FAG_THEMES = [{id, name}, …]; window.FAG_DEFAULT_THEME = "<id>";` (plain script so `file://` pages need no XHR) |
+| `themes/theme.js` | ES3 bootstrap: applies the remembered theme (`localStorage` key `fag-theme`, falling back to cookie `fagtheme`), `fagThemeSelect()`, `fagSetTheme()` |
+| `themes/<id>.css` | styles for the library page (`body.lib`), the story copies (`html.fagstory`) and the legacy pages (`body.legacy`) |
+| `themes/<id>/bg.<ext>` | reader background; the desktop bakes opacity and overlay into `bg.jpg` for browsers without `rgba` |
+| `themes/<id>/logo.png` | reader logo |
+| `themes/packages/<id>.fagtheme` | the theme itself ([THEME_FORMAT.md](THEME_FORMAT.md)), importable on desktop or Android |
+
+The theme in use when exporting is the default. `read.html` copies carry `<html class="fagstory">` and a
+`<link id="fagtheme">` to the default theme's CSS, so they are themed even with JavaScript off. Legacy pages
+also carry the default theme's colours as `<body bgcolor text link vlink background>` attributes for
+browsers without CSS. `story.html` is never modified.
+
+## Dreamcast discs
+The Dreamcast export is not a fag-archive. It is a self-booting `.cdi` with its own plain-text layout under
+`/FAG/`, described in [dreamcast/README.md](../dreamcast/README.md#disc-contents-fag). Themes are in
+`/FAG/THEMES.TXT` (UTF-8, tab-separated): a first line `default<TAB><id>`, then one line per theme with id,
+name, 14 `RRGGBB` colours and a background flag (`0`/`1`). A background is a 640×480 RGB565 picture in `/FAG/T/nn.RAW`.
 
 ## Compatibility rules
 * Readers must ignore unknown keys. New optional keys do not change the version.

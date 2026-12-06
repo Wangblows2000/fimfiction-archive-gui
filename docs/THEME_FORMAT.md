@@ -95,8 +95,8 @@ Unknown keys are ignored, and new optional keys do not change the version.
 |---|---|---|---|---|---|
 | app colours | all | chrome (toolbar, lists) | page colours | mapped to app bar, cards, text and accent | library and reader palette (RGB565) |
 | reader colours | all | all | `bgcolor` / `text` / `link` | all | text, background, headings, accent |
-| background image | yes | yes | `<body background>` (opacity baked in) | yes | 64×64 tiled pattern, blended at export |
-| opacity / overlay | yes | yes (`rgba`, filter fallback) | baked into the image | yes | baked into the pattern |
+| background image | yes | yes | `<body background>` (opacity baked in) | yes | 640×480 RGB565 picture (`/FAG/T/nn.RAW`), composited at export |
+| opacity / overlay | yes | yes (`rgba`, filter fallback) | baked into the image | yes | baked into the picture |
 | fonts | yes | yes (CSS fallbacks) | `<font face>` | serif / sans / mono | bundled DejaVu Sans only |
 | logos | yes | reader logo | reader logo | yes | no |
 

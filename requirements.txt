@@ -3,6 +3,7 @@ PySide6==6.8.1
 requests>=2.32
 beautifulsoup4>=4.12
 certifi
+pycdlib>=1.14       # disc images (ISO 9660 + UDF)
 # build / test
 pyinstaller==6.11.1
 pytest

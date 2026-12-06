@@ -391,3 +391,21 @@ def test_export_page(gui, tmp_path):
     ep.start()
     _wait(app, lambda: ep.go.isEnabled() and ep.last_result, 60, "export")
     assert ep.last_result.get("verified"), ep.last_result
+    # Import archive… runs in the background: re-importing our own export skips every story, a tampered copy is refused
+    import zipfile
+    from app.qt import QtWidgets as _QW
+    out = str(tmp_path / "out.zip")
+    bad = str(tmp_path / "tampered.zip")
+    with zipfile.ZipFile(out) as zin, zipfile.ZipFile(bad, "w") as zout:
+        for n in zin.namelist():
+            data = zin.read(n)
+            zout.writestr(n, data + b"x" if n.endswith("story.html") else data)
+    orig = _QW.QFileDialog.getOpenFileName
+    try:
+        for path, expect in ((out, "already in the library"), (bad, "Import failed: Archive refused")):
+            _QW.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (path, ""))
+            ep._import()
+            _wait(app, lambda: ep.imp.isEnabled(), 60, "import")
+            assert expect in ep.log.toPlainText().splitlines()[-1], ep.log.toPlainText()[-300:]
+    finally:
+        _QW.QFileDialog.getOpenFileName = orig

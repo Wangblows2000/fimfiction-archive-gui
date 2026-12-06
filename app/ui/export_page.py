@@ -19,6 +19,7 @@ from .widgets import push
 class ExportPage(QtWidgets.QWidget):
     _prog = Signal(int, int, str)
     _done = Signal(object)
+    _imported = Signal(object)
 
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -159,6 +160,7 @@ class ExportPage(QtWidgets.QWidget):
         lay.addWidget(self.log, 1)
         self._prog.connect(self._on_prog)
         self._done.connect(self._on_done)
+        self._imported.connect(self._on_imported)
         self._kind_changed()
         self._scope_changed()
 
@@ -394,9 +396,21 @@ class ExportPage(QtWidgets.QWidget):
         if not fn:
             return
         path = os.path.dirname(fn) if fn.endswith("fag-archive.json") else fn
-        try:
-            r = archive.import_archive(self.ctx.db, self.ctx.settings, path)
-            self.log.appendPlainText("Imported %(added)d stories (%(skipped_existing)d already in the library), %(folders)d folders" % r)
-            self.ctx.library_changed()
-        except Exception as e:
-            self.log.appendPlainText("Import failed: %s" % e)
+        self.log.appendPlainText("%s  Checking and importing %s …" % (time.strftime("%H:%M:%S"), path))
+        self.imp.setEnabled(False)
+
+        def work():
+            try:
+                r = archive.import_archive(self.ctx.db, self.ctx.settings, path)
+            except Exception as e:
+                r = {"error": str(e) or e.__class__.__name__}
+            self._imported.emit(r)
+        threading.Thread(target=work, name="import", daemon=True).start()
+
+    def _on_imported(self, r):
+        self.imp.setEnabled(True)
+        if r.get("error"):
+            self.log.appendPlainText("  Import failed: %s" % r["error"])
+            return
+        self.log.appendPlainText("  Imported %(added)d stories (%(skipped_existing)d already in the library), %(folders)d folders" % r)
+        self.ctx.library_changed()
