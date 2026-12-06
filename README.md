@@ -194,3 +194,55 @@ The project brief ruled out shipping a broken XP build or weakening certificate 
 Both builds were made on Ubuntu 24.04 with Python 3.13 and PySide6. They need x86-64 Linux with **glibc 2.39 or newer**, for example Ubuntu 24.04+, Debian 13, Fedora 40+ or Arch. The AppImage needs FUSE 2 (`libfuse2`). Without it, run `./FAG-x86_64.AppImage --appimage-extract-and-run`. If the embedded browser fails to start inside a sandboxed container, set `QTWEBENGINE_DISABLE_SANDBOX=1`.
 
 To rebuild: `build/linux/build_linux.sh` (needs `appimagetool` on PATH).
+
+## 13. Groups and authors (v1.3–2.0)
+* **Groups:** paste a group link (e.g. `https://www.fimfiction.net/group/824/twilights-library`). *Index* reads the group page and its folder-list pages, then every folder and, recursively, every sub-folder. It shows the result for review; *Download all* starts only after indexing completes successfully. The group's identity always comes from the requested id: the page's URL and canonical id must match it, and "Similar groups" boxes are ignored. A single folder link (`/group/<id>/folder/<id>/…`) is indexed under its own group with its sub-folders.
+* **Authors:** paste a profile link (`https://www.fimfiction.net/user/<id>/<name>`). Every page of the user's story list is indexed, and only stories whose author link carries that user id are kept. They appear under **Authors** in the Library. Right-click an author to refresh it or to download only new stories.
+* **Images:** group icons, banners, folder and description images and author avatars are downloaded once, keyed by URL hash, into `stories/_groups` and `stories/_authors`, and shown from there, so they work offline.
+* **Tag blacklist** (Settings → Downloads, off by default): matching stories are not downloaded from any entry point. They stay listed and marked *Excluded* with the tags responsible. Right-click → *Download anyway* overrides it for that story. Archived stories are never changed.
+
+## 14. Export Centre
+The **Export** page (sidebar, below Reading) exports the whole archive, the stories selected in the Library, a group, a folder or sub-folder, or an author.
+
+| Format | Result |
+|---|---|
+| ZIP archive | `.zip` in the unified format, with the HTML readers |
+| Portable HTML library | folder; open `index.html` in any browser, offline |
+| EPUB | one EPUB 3 per story (chapters, cover, title/author/description/tags) plus `fag-export.json` |
+| Original HTML files | `Author - Title (id).html` copies plus `fag-export.json` |
+| Structured archive | unified-format folder (stories, metadata, images, folder relationships) |
+| Android archive | `.fagz`, imported by the Android app |
+| Disc-ready | ISO images, split into volumes |
+
+Before exporting, the page shows the story count, estimated size, free space and, for discs, the number of discs. Exports run in the background with progress and *Cancel*. Every export writes a manifest with SHA-256 checksums and is verified afterwards. Original story files are never changed; the reader-enabled `read.html` files are separate copies. *Import archive…* merges any FAG archive into the library without overwriting anything.
+
+## 15. Optical discs
+Presets: CD-R 700 MB, DVD-R 4.7 GB, DVD-DL 8.5 GB, BD-R 25 GB, BD-XL 100/128 GB, or a custom size. FAG plans the volumes so that no story is split, builds `NAME_01_of_03.iso` (ISO 9660:1999 + Rock Ridge + UDF 2.60) with `.sha256` files and `NAME_volumes.json`, then reads every file back out of each image to verify it. *Burn disc image…* opens the Windows Disc Image Burner, or Brasero/K3b/Xfburn on Linux. **FAG prepares and verifies the images; it cannot confirm that a physical disc was burned correctly.** Check a burned disc by importing it.
+
+## 16. Standalone readers (offline only; no downloader, accounts or indexing)
+| Reader | Targets | Notes |
+|---|---|---|
+| Modern HTML (`index.html`) | Windows 10/11, Vista/7/8, **Windows XP with Firefox ESR 52 or Chrome 49**, Linux (old and new), FreeBSD, macOS, Android browsers | ES5 JavaScript: search, sort, rating filter, groups/folders/authors tree, covers, reading position and bookmarks (stored in browser localStorage) |
+| Legacy static HTML (`legacy/`) | **Windows 9x** (IE4+/Netscape), old Linux, text browsers | no JavaScript: story table, folder pages, links to the stories; no search or progress |
+| DOS text (`DOS/`) | **MS-DOS / FreeDOS** | 8.3 names, CP437 plain-text stories, `INDEX.TXT`, `READ 0001` via `READ.BAT` (uses `MORE`) |
+| Android app (`android/FAG-Reader.apk`) | Android 5.0+ | native reader, §17 |
+
+The HTML readers are one implementation shared by every OS with a browser. FAG does not ship separate native executables for XP, 9x, DOS or FreeBSD: a native GUI for DOS or 9x is not practical, and the browser and text readers are the closest working alternatives. The full FAG desktop app remains Windows 10/11 (and 7 SP1+ legacy) and Linux.
+
+## 17. Android app (`android/`)
+A native Java app for Android 5.0+, with no third-party libraries. It imports `.fagz`/`.zip` archives from files or USB storage (Storage Access Framework), or from the desktop over Wi-Fi (*Export → Send to Android over Wi-Fi* shows the address). The re-import of an identical archive is detected. Features:
+* Library with covers, search, sort (title, author, words, updated, progress) and rating filter.
+* Collections tree (groups → folders → sub-folders, authors, user folders).
+* Reader with chapter list, bookmarks, text size, font, margins and line spacing, sepia/light/dark themes and orientation lock. The position is saved every 4 s and on leaving.
+* Works fully offline: remote images are blocked unless enabled, and no account is needed.
+
+Build it with `cd android && gradle assembleRelease`, which needs Android SDK 34 (set `sdk.dir` in `local.properties`). The APK is signed with a debug key; sign it with your own key for distribution.
+
+## 18. Architecture notes
+The Python code was reviewed for moving parts into C/C++. The hot paths are SQLite (already C), zlib/ZIP (C), SHA-256 (C, via hashlib) and Qt (C++). A port would add a native toolchain to three platforms with no measurable gain, so none was made. Measured on a synthetic 25,000-story library: full list 0.65 s, two-term search 0.035 s, tag+rating filter 0.08 s, folder sorted by words 0.23 s, automatic-collection counts 0.04 s. ZIP and ISO exports stream files from disk; they are not held in memory.
+
+## 19. Known limitations (v2.0)
+* Live fimfiction.net could not be reached from the build machine (Cloudflare). Group, folder and author parsing is verified against a local mock of the markup, not the live site.
+* The Android APK was built and its archive code tested on the JVM; its screens were **not** run on a device or emulator (no hardware virtualisation available).
+* Windows builds were produced and smoke-tested under Wine, not on real Windows.
+* EPUB export does not embed remote images inside chapters; it keeps their alt text.
