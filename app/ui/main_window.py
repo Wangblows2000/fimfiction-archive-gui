@@ -130,7 +130,7 @@ class TopBar(QtWidgets.QFrame):
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(14, 6, 14, 6)
         lay.setSpacing(10)
-        logo = QtWidgets.QLabel()
+        logo = self.logo = QtWidgets.QLabel()
         logo.setPixmap(theme.logo_pixmap(30))
         lay.addWidget(logo)
         t = QtWidgets.QLabel(APP_NAME)
@@ -142,7 +142,7 @@ class TopBar(QtWidgets.QFrame):
         self.edit.setClearButtonEnabled(True)
         self.edit.setMaximumWidth(460)
         self.edit.setMinimumWidth(220)
-        self.edit.addAction(theme.icon("search", "#c9d3e6"), QtWidgets.QLineEdit.LeadingPosition)
+        self._search_act = self.edit.addAction(theme.icon("search", "top_icon"), QtWidgets.QLineEdit.LeadingPosition)
         self.edit.textChanged.connect(self.search)
         lay.addWidget(self.edit, 1)
         lay.addStretch(1)
@@ -150,12 +150,15 @@ class TopBar(QtWidgets.QFrame):
         self.count.setObjectName("CountBadge")
         self.count.setToolTip("Stories archived")
         lay.addWidget(self.count)
-        self.queue_btn = tool_button("queue", "Download queue", text="Queue", color="#f4f1ea")
+        self.queue_btn = tool_button("queue", "Download queue", text="Queue", color="top_text")
         self.queue_btn.clicked.connect(self.queue)
         lay.addWidget(self.queue_btn)
-        self.settings_btn = tool_button("settings", "Settings", color="#f4f1ea")
+        self.settings_btn = tool_button("settings", "Settings", color="top_text")
         self.settings_btn.clicked.connect(self.settings)
         lay.addWidget(self.settings_btn)
+
+    def refresh_theme(self):
+        self.logo.setPixmap(theme.logo_pixmap(30))
 
     def set_counts(self, archived: int, active: int, queued: int):
         self.count.setText("{:,} stor{} archived".format(archived, "y" if archived == 1 else "ies"))
@@ -209,9 +212,9 @@ class AppContext:
         if self.window:
             self.window.open_settings(tab)
 
-    def apply_theme(self):
+    def apply_theme(self, theme_dict=None):
         if self.window:
-            self.window.apply_theme()
+            self.window.apply_theme(theme_dict)
 
     def reader_settings_changed(self):
         if self.window:
@@ -446,7 +449,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def find_covers(self, ids: Optional[List[int]] = None, quiet: bool = False):
         """Search again for covers of archived stories that have none (background)."""
         dl = self.ctx.manager.downloader
-        ids = list(ids) if ids is not None else self.ctx.db.stories_without_cover()
+        if ids is not None:
+            ids = list(ids)
+        elif quiet:      # automatic search at start-up: a few recent stories not searched this week
+            ids = self.ctx.db.stories_without_cover(recheck_days=7, limit=25)
+        else:
+            ids = self.ctx.db.stories_without_cover()
         if not ids:
             if not quiet:
                 self.ctx.status("Every archived story already has a cover")
@@ -497,9 +505,17 @@ class MainWindow(QtWidgets.QMainWindow):
         threading.Thread(target=run, name="update-check", daemon=True).start()
         self.ctx.status("Checking %d stor%s for updates\u2026" % (len(ids), "y" if len(ids) == 1 else "ies"))
 
-    def apply_theme(self):
-        theme.set_mode(self.ctx.settings.get("theme", "light"))
-        QtWidgets.QApplication.instance().setStyleSheet(theme.stylesheet(float(self.ctx.settings.get("ui_scale", 1.0))))
+    def apply_theme(self, theme_dict=None):
+        """Re-apply the saved theme, or preview `theme_dict` live (Custom Theme Editor)."""
+        if theme_dict is None:
+            theme.set_mode(self.ctx.settings.get("theme", "fimfiction-light"))
+        else:
+            theme.apply_theme_dict(theme_dict)
+        app = QtWidgets.QApplication.instance()
+        app.setPalette(theme.palette())
+        app.setStyleSheet(theme.stylesheet(float(self.ctx.settings.get("ui_scale", 1.0))))
+        self.setWindowIcon(QtGui.QIcon(theme.logo_pixmap(64)))
+        self.top.refresh_theme()
         self.sidebar.refresh_icons()
         self.library.reload_folders()
         self.library.view.viewport().update()

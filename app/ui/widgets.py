@@ -123,7 +123,7 @@ def tool_button(icon_name: str, tip: str, checkable: bool = False, text: str = "
 def push(text: str, icon_name: str = "", primary: bool = False, danger: bool = False) -> QtWidgets.QPushButton:
     b = QtWidgets.QPushButton(text)
     if icon_name:
-        b.setIcon(theme.icon(icon_name, "#ffffff" if primary else ""))
+        b.setIcon(theme.icon(icon_name, "accent_text" if primary else ""))
     if primary:
         b.setProperty("primary", True)
     if danger:

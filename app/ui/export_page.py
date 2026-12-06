@@ -161,6 +161,11 @@ class ExportPage(QtWidgets.QWidget):
     def refresh(self):
         self._scope_changed()
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if getattr(self, "_stale", True):
+            QtCore.QTimer.singleShot(0, self.refresh_estimate)
+
     def _scope_changed(self, *_):
         sc = self.scope.currentData()
         db = self.ctx.db
@@ -225,6 +230,10 @@ class ExportPage(QtWidgets.QWidget):
             return -1
 
     def refresh_estimate(self):
+        if not self.isVisible():        # computed when the page is opened, not at start-up
+            self._stale = True
+            return
+        self._stale = False
         try:
             sel = self.selection()
         except Exception:

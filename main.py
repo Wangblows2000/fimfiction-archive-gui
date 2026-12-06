@@ -45,7 +45,13 @@ def main(argv=None) -> int:
     from app.ui import theme
     from app.ui.main_window import AppContext, MainWindow
 
-    theme.set_mode(settings.get("theme", "light"))
+    try:
+        from app import themes
+        themes.install_examples(settings)
+    except Exception:
+        log.exception("Example themes not installed")
+    theme.set_mode(settings.get("theme", "fimfiction-light"))
+    app.setPalette(theme.palette())
     app.setStyleSheet(theme.stylesheet(scale))
     try:
         db = Database(paths.database_path())

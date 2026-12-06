@@ -255,12 +255,20 @@ class SettingsDialog(QtWidgets.QDialog):
     # ----------------------------------------------------------- appearance
     def _appearance(self):
         w, f = self._page()
-        th = QtWidgets.QComboBox()
-        th.addItem("Fimfiction light", "light")
-        th.addItem("Dark", "dark")
-        th.setCurrentIndex(max(0, th.findData(self.s.get("theme", "light"))))
-        th.currentIndexChanged.connect(lambda i: (self.s.set("theme", th.itemData(i)), self.ctx.apply_theme()))
-        f.addRow("Application theme", th)
+        self.app_theme = th = QtWidgets.QComboBox()
+        self._fill_app_themes()
+        th.currentIndexChanged.connect(lambda i: (self.s.set("theme", th.itemData(i)), self.ctx.apply_theme())
+                                       if th.itemData(i) else None)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(th, 1)
+        ed = QtWidgets.QPushButton("Custom Theme Editor…")
+        ed.setIcon(theme.icon("edit"))
+        ed.clicked.connect(self._open_editor)
+        row.addWidget(ed)
+        f.addRow("Application theme", row)
+        f.addRow("", self._note("Create, edit, import and export themes (colours, reader backgrounds, logos) in the "
+                                "Custom Theme Editor. Themes are portable .fagtheme files that also work on Android "
+                                "and in exported readers."))
         sc = QtWidgets.QDoubleSpinBox()
         sc.setRange(0.8, 1.6)
         sc.setSingleStep(0.05)
@@ -279,6 +287,33 @@ class SettingsDialog(QtWidgets.QDialog):
         f.addRow("", desc)
         f.addRow("", self._note("Each folder remembers its own sort order; change it from the sort menu while the folder is open."))
         return w
+
+    def _fill_app_themes(self):
+        from .. import themes as _themes
+        from .theme_editor import theme_icon
+        th = self.app_theme
+        th.blockSignals(True)
+        th.clear()
+        th.setIconSize(QtCore.QSize(42, 26))
+        for t in _themes.list_themes():
+            th.addItem(theme_icon(t), t["name"], t["id"])
+        th.setCurrentIndex(max(0, th.findData(_themes.normalize_id(self.s.get("theme", "fimfiction-light")))))
+        th.blockSignals(False)
+
+    def _open_editor(self):
+        from .theme_editor import ThemeEditor
+        dlg = ThemeEditor(self.ctx, self)
+        dlg.exec() if hasattr(dlg, "exec") else dlg.exec_()
+        self._fill_app_themes()
+        if hasattr(self, "reader_theme"):
+            from .. import themes as _themes
+            cur = self.reader_theme.currentData()
+            self.reader_theme.blockSignals(True)
+            self.reader_theme.clear()
+            for k, label in _themes.reader_choices():
+                self.reader_theme.addItem(label, k)
+            self.reader_theme.setCurrentIndex(max(0, self.reader_theme.findData(cur)))
+            self.reader_theme.blockSignals(False)
 
     # --------------------------------------------------------------- reader
     def _reader(self):
@@ -316,9 +351,10 @@ class SettingsDialog(QtWidgets.QDialog):
         tw.setValue(int(r.get("text_width")))
         tw.valueChanged.connect(lambda v: self._rset(text_width=v))
         f.addRow("Text width", tw)
-        th = QtWidgets.QComboBox()
-        for k in ("light", "sepia", "dark"):
-            th.addItem(k.title(), k)
+        from .. import themes as _themes
+        self.reader_theme = th = QtWidgets.QComboBox()
+        for k, label in _themes.reader_choices():
+            th.addItem(label, k)
         th.setCurrentIndex(max(0, th.findData(r.get("theme"))))
         th.currentIndexChanged.connect(lambda i: self._rset(theme=th.itemData(i)))
         f.addRow("Reading theme", th)

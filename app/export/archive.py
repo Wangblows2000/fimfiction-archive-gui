@@ -74,25 +74,48 @@ def select(db, scope: str = "all", ids: Optional[Iterable[int]] = None) -> Dict[
             sids.extend(db.folder_story_ids(f))
     done = []
     seen = set()
+    info = db.story_paths(None if scope == "all" else sids)
     for sid in sids:
-        st = db.get_story(sid)
-        if sid not in seen and st and st.get("dl_state") == "done" and st.get("html_path"):
+        st = info.get(sid)
+        if sid not in seen and st and st[0] == "done" and st[1]:
             seen.add(sid)
             done.append(sid)
     return {"story_ids": done, "folder_ids": sorted(fids)}
 
 
 def estimate(db, settings, sel: Dict[str, Any]) -> int:
+    """Bytes the selection will take.  Exact (file sizes) up to 3,000 stories; above that the recorded story
+    sizes plus covers measured on a sample, so the Export page stays instant for huge libraries."""
     root = settings.stories_dir()
+    ids = sel["story_ids"]
+    info = db.story_paths(ids)
+    exact = len(ids) <= 3000
     total = 0
-    for sid in sel["story_ids"]:
-        st = db.get_story(sid)
-        for rel in (st.get("html_path"), st.get("cover_path")):
-            if rel:
-                p = os.path.join(root, rel)
-                if os.path.isfile(p):
-                    total += os.path.getsize(p)
-    return total + 4096 * max(1, len(sel["story_ids"]))
+    sampled = covers = 0
+    step = max(1, len(ids) // 300)
+    for k, sid in enumerate(ids):
+        st = info.get(sid)
+        if not st:
+            continue
+        _, html, cover, size = st
+        if exact or not size:
+            if html:
+                p = os.path.join(root, html)
+                total += os.path.getsize(p) if os.path.isfile(p) else 0
+        else:
+            total += int(size)
+        if cover:
+            if exact:
+                p = os.path.join(root, cover)
+                total += os.path.getsize(p) if os.path.isfile(p) else 0
+            elif k % step == 0:
+                p = os.path.join(root, cover)
+                covers += os.path.getsize(p) if os.path.isfile(p) else 0
+                sampled += 1
+    if not exact and sampled:
+        n_cov = sum(1 for sid in ids if info.get(sid) and info[sid][2])
+        total += int(covers / sampled * n_cov)
+    return total + 4096 * max(1, len(ids))
 
 
 # --------------------------------------------------------------- library json

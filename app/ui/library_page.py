@@ -642,7 +642,7 @@ class Chip(QtWidgets.QFrame):
         h.setSpacing(2)
         h.addWidget(QtWidgets.QLabel(text))
         b = QtWidgets.QToolButton()
-        b.setIcon(theme.icon("close", theme.colors()["link"], 14))
+        b.setIcon(theme.icon("close", "link", 14))
         b.setIconSize(QSize(12, 12))
         b.setCursor(Qt.PointingHandCursor)
         b.setToolTip("Remove this filter")
@@ -789,7 +789,7 @@ class LibraryPage(QtWidgets.QWidget):
         self.search = QtWidgets.QLineEdit()
         self.search.setPlaceholderText("Search this collection: titles, authors, descriptions, tags, characters…")
         self.search.setClearButtonEnabled(True)
-        self.search.addAction(theme.icon("search", theme.colors()["muted"]), QtWidgets.QLineEdit.LeadingPosition)
+        self.search.addAction(theme.icon("search", "muted"), QtWidgets.QLineEdit.LeadingPosition)
         self.search.setMinimumWidth(160)
         self.search.textChanged.connect(lambda *_: self._debounce.start())
         bar.addWidget(self.search, 1)
@@ -915,7 +915,7 @@ class LibraryPage(QtWidgets.QWidget):
         def item(parent, label, k, icon_name, count=None, color=None):
             it = QtWidgets.QTreeWidgetItem(parent, [label + ("  %d" % count if count is not None else "")])
             it.setData(0, ROLE_KEY, k)
-            it.setIcon(0, theme.icon(icon_name, color or c["muted"]))
+            it.setIcon(0, theme.icon(icon_name, color or "muted"))
             return it
 
         def group(label):
@@ -1084,7 +1084,7 @@ class LibraryPage(QtWidgets.QWidget):
         return f
 
     def query(self, limit=None, sort=None):
-        return self.db.query_stories(search=self.search.text(), folder_id=self.current_folder,
+        return self.db.query_story_list(search=self.search.text(), folder_id=self.current_folder,
                                      sort=sort or self.sort.currentData() or "title", desc=self.sort_dir.isChecked(),
                                      filters=self.current_filters(),
                                      only_downloaded=not self.filters.include_pending.isChecked(), limit=limit)
@@ -1102,8 +1102,8 @@ class LibraryPage(QtWidgets.QWidget):
         scroll = self.view.verticalScrollBar().value()
         self.model.set_stories(stories)
         if sel:
-            for row, s in enumerate(stories):
-                if s["id"] in sel:
+            for row, sid in enumerate(stories.ids):
+                if sid in sel:
                     self.view.selectionModel().select(self.model.index(row), QtCore.QItemSelectionModel.Select)
         self.view.verticalScrollBar().setValue(scroll)
         name = "Library"
@@ -1253,7 +1253,7 @@ class LibraryPage(QtWidgets.QWidget):
             m.addAction(theme.icon("retry"), "Check Fimfiction folder for new stories", lambda: self.ctx.manager.start_index(f["source_url"]))
             m.addAction(theme.icon("external"), "Open on Fimfiction", lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(f["source_url"])))
             m.addSeparator()
-        m.addAction(theme.icon("trash", theme.colors()["danger"]), "Delete folder (keeps stories)", lambda: self.delete_folder(fid))
+        m.addAction(theme.icon("trash", "danger"), "Delete folder (keeps stories)", lambda: self.delete_folder(fid))
         exec_(m, self.tree.viewport().mapToGlobal(pos))
 
     def _reparent(self, fid, parent):
@@ -1330,7 +1330,7 @@ class LibraryPage(QtWidgets.QWidget):
                 m.addAction(theme.icon("folder"), "Show files", lambda: QtGui.QDesktopServices.openUrl(
                     QtCore.QUrl.fromLocalFile(os.path.join(self.settings.stories_dir(), s["local_dir"]))))
         m.addSeparator()
-        m.addAction(theme.icon("trash", theme.colors()["danger"]), "Remove from library…", lambda: self._delete(ids))
+        m.addAction(theme.icon("trash", "danger"), "Remove from library…", lambda: self._delete(ids))
         exec_(m, self.view.viewport().mapToGlobal(pos))
 
     def _favourite(self, ids, fav):

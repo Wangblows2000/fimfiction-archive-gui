@@ -1,0 +1,126 @@
+"""Theme presets and the portable .fagtheme format."""
+from __future__ import annotations
+
+import json
+import os
+import zipfile
+
+import pytest
+
+
+@pytest.fixture()
+def th(tmp_path, monkeypatch):
+    monkeypatch.setenv("FFA_HOME", str(tmp_path))
+    from app import themes
+    return themes
+
+
+EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "themes", "midnight-library.fagtheme")
+
+
+def test_builtins_and_colors(th):
+    ids = [t["id"] for t in th.list_themes()]
+    assert ids[:2] == ["fimfiction-light", "fimfiction-dark"]
+    assert th.app_colors(th.get("fimfiction-dark"))["bg"] == th.DARK["bg"]
+    assert th.get("light")["id"] == "fimfiction-light"            # legacy setting value
+    assert th.get("does-not-exist")["id"] == "fimfiction-light"   # safe fallback
+    assert th.parse_color("rgb(59, 104, 175)") == "#3b68af"
+    assert th.parse_color("#ABC") == "#aabbcc"
+    assert th.parse_color("300,0,0") is None
+    assert round(th.contrast("#000000", "#ffffff"), 1) == 21.0
+
+
+def test_save_edit_duplicate_rename_delete(th):
+    tid = th.save({"name": "My Theme", "base": "light", "app": {"bg": "#101010", "text": "#fafafa", "nope": "#000"}})
+    assert tid == "my-theme"
+    t = th.load(tid)
+    assert t["app"] == {"bg": "#101010", "text": "#fafafa"}
+    assert th.app_colors(t)["button_text"] == "#fafafa"          # derived from text
+    dup = th.duplicate(tid)
+    assert dup != tid and th.load(dup)["app"]["bg"] == "#101010"
+    th.rename(dup, "Renamed")
+    assert th.load(dup)["name"] == "Renamed"
+    with pytest.raises(th.ThemeError):
+        th.delete("fimfiction-light")
+    with pytest.raises(th.ThemeError):
+        th.rename("fimfiction-dark", "x")
+    th.delete(dup)
+    assert dup not in [x["id"] for x in th.list_themes()]
+
+
+def test_example_import_export_roundtrip(th, tmp_path):
+    tid, warns = th.import_package(EXAMPLE)
+    assert tid == "midnight-library" and warns == []
+    t = th.load(tid)
+    assert th.asset_path(t, t["reader"]["bg_image"]).endswith("background.jpg")
+    assert th.asset_path(t, t["logos"]["app"])
+    # importing again never overwrites: a new id is used
+    tid2, _ = th.import_package(EXAMPLE)
+    assert tid2 == "midnight-library-2"
+    out = th.export_package(tid, str(tmp_path / "x.fagtheme"))
+    with zipfile.ZipFile(out) as z:
+        names = set(z.namelist())
+        data = json.loads(z.read("theme.json"))
+    assert {"theme.json", "assets/background.jpg", "assets/logo-app.png"} <= names
+    assert not any(n.startswith("/") or ".." in n for n in names)
+    assert data["format"] == "fag-theme" and data["version"] == 1
+    assert not any(os.sep in str(v) and os.path.isabs(str(v)) for v in data["reader"].values())
+    # built-ins export as an explicit editable theme
+    b = th.export_package("fimfiction-dark", str(tmp_path / "d.fagtheme"))
+    tid3, _ = th.import_package(b)
+    assert th.app_colors(th.load(tid3)) == th.app_colors(th.get("fimfiction-dark"))
+
+
+def _pkg(path, theme, files=None):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("theme.json", json.dumps(theme))
+        for n, d in (files or {}).items():
+            z.writestr(n, d)
+    return path
+
+
+def test_import_rejects_bad_packages(th, tmp_path):
+    good = {"format": "fag-theme", "version": 1, "name": "X"}
+    with pytest.raises(th.ThemeError):
+        th.import_package(_pkg(str(tmp_path / "a.fagtheme"), dict(good, version=9)))
+    with pytest.raises(th.ThemeError):
+        th.import_package(_pkg(str(tmp_path / "b.fagtheme"), {"format": "other"}))
+    (tmp_path / "c.fagtheme").write_bytes(b"not a zip")
+    with pytest.raises(th.ThemeError):
+        th.import_package(str(tmp_path / "c.fagtheme"))
+    # zip-slip and junk files are ignored, missing assets reported, colours sanitised
+    png = zipfile.ZipFile(EXAMPLE).read("assets/logo-app.png")
+    tid, warns = th.import_package(_pkg(str(tmp_path / "d.fagtheme"),
+                                        dict(good, app={"bg": "javascript:alert(1)", "text": "#123456"},
+                                             reader={"bg_image": "../../evil.png"}, logos={"app": "assets/l.png"}),
+                                        {"../evil.png": png, "assets/l.png": png, "assets/notimage.png": b"hello"}))
+    t = th.load(tid)
+    assert t["app"] == {"text": "#123456"}
+    assert "bg_image" not in t["reader"]
+    assert t["logos"]["app"] == "assets/l.png"
+    assert any("evil" in w for w in warns) and any("notimage" in w for w in warns)
+    assert not os.path.exists(os.path.join(str(tmp_path), "evil.png"))
+    assert not os.path.exists(os.path.join(th.themes_dir(), "evil.png"))
+
+
+def test_contrast_warnings(th):
+    bad = {"base": "light", "app": {"text": "#dddddd", "bg": "#eeeeee"}, "reader": {"fg": "#999999", "page_bg": "#aaaaaa"}}
+    w = th.warnings_for(bad)
+    assert any("Main text on the window background" in x for x in w)
+    assert any("Reader text" in x for x in w)
+    assert th.warnings_for(th.get("fimfiction-light")) == []
+
+
+def test_settings_migration(tmp_path, monkeypatch):
+    monkeypatch.setenv("FFA_HOME", str(tmp_path))
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"theme": "dark"}))
+    from app.settings import Settings
+    assert Settings(str(p)).get("theme") == "fimfiction-dark"
+
+
+def test_install_examples_once(th, tmp_path):
+    from app.settings import Settings
+    s = Settings(str(tmp_path / "s.json"))
+    assert th.install_examples(s) == ["midnight-library"]
+    assert th.install_examples(s) == []                # never reinstalled over the user's copy

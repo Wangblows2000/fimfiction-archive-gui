@@ -20,7 +20,8 @@ from ..qt import (HAS_WEBENGINE, QWebEnginePage, QWebEngineScript, QWebEngineSet
                   QShortcut, QtCore, QtGui, QtWidgets, Qt, QSize, QUrl, Signal, exec_)
 from ..ui import theme
 from ..ui.widgets import tool_button
-from .assets import FONTS, READER_JS, THEMES, js_set_css, reader_css
+from .assets import FONTS, READER_JS, THEMES, js_set_css, reader_css, resolve_colors
+from .. import themes as _themes
 
 log = logging.getLogger(__name__)
 
@@ -150,8 +151,8 @@ class TextBackend(QtCore.QObject):
 
     def set_css(self, s):
         self._settings = dict(s)
-        t = THEMES.get(s.get("theme", "sepia"), THEMES["sepia"])
-        self.view.setStyleSheet("QTextBrowser { background: %s; color: %s; }" % (t["bg"], t["fg"]))
+        t = resolve_colors(s)
+        self.view.setStyleSheet("QTextBrowser { background: %s; color: %s; }" % (t["page_bg"] or t["bg"], t["fg"]))
         f = QtGui.QFont(s.get("font_family", "Georgia"))
         f.setPixelSize(int(s.get("font_size", 19)))
         self.view.document().setDefaultFont(f)
@@ -248,6 +249,15 @@ class ReaderSettingsPopup(QtWidgets.QFrame):
             themes.addWidget(b)
             self.theme_btns[key] = b
         lay.addRow("Theme", themes)
+        self.custom = QtWidgets.QComboBox()
+        self.custom.addItem("Built-in look (above)", "")
+        for tid, name in _themes.reader_choices():
+            if tid not in THEMES:
+                self.custom.addItem(name, tid)
+        self.custom.setCurrentIndex(max(0, self.custom.findData(self.s.get("theme"))))
+        self.custom.currentIndexChanged.connect(self._custom)
+        if self.custom.count() > 1:
+            lay.addRow("Custom theme", self.custom)
         self.font = QtWidgets.QComboBox()
         self.font.setEditable(True)
         try:
@@ -295,7 +305,22 @@ class ReaderSettingsPopup(QtWidgets.QFrame):
     def _theme(self, k):
         for key, b in self.theme_btns.items():
             b.setChecked(key == k)
+        self.custom.blockSignals(True)
+        self.custom.setCurrentIndex(0)
+        self.custom.blockSignals(False)
         self._set("theme", k)
+
+    def _custom(self, i):
+        tid = self.custom.itemData(i)
+        if not tid:
+            return
+        for b in self.theme_btns.values():
+            b.setChecked(False)
+        r = _themes.reader_settings(_themes.get(tid))     # the theme's own typography becomes the starting point
+        for k in ("font_family", "font_size", "line_height", "paragraph_spacing", "text_width", "indent"):
+            if k in r:
+                self.s[k] = r[k]
+        self._set("theme", tid)
 
     def _set(self, k, v):
         self.s[k] = v
@@ -608,7 +633,7 @@ class ReaderView(QtWidgets.QWidget):
                 txt = b["text"]
                 head = "Bookmark"
             body = "%s\n%s" % (head, txt) + ("\n\u270e " + b["note"] if b.get("note") else "")
-            it = QtWidgets.QListWidgetItem(theme.icon("edit" if b["kind"] == "highlight" else "bookmark", theme.colors()["link"]), body)
+            it = QtWidgets.QListWidgetItem(theme.icon("edit" if b["kind"] == "highlight" else "bookmark", "link"), body)
             it.setData(Qt.UserRole, b)
             self.notes.addItem(it)
         if not items:
@@ -645,7 +670,7 @@ class ReaderView(QtWidgets.QWidget):
         if b["kind"] == "highlight":
             m.addAction("Copy text", lambda: QtWidgets.QApplication.clipboard().setText(b["text"]))
         m.addSeparator()
-        m.addAction(theme.icon("trash", theme.colors()["danger"]), "Delete", lambda: self._delete_note(b))
+        m.addAction(theme.icon("trash", "danger"), "Delete", lambda: self._delete_note(b))
         exec_(m, self.notes.viewport().mapToGlobal(pos))
 
     def _edit_note(self, b):

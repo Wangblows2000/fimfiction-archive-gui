@@ -28,7 +28,7 @@ DEFAULTS = {
     "fallback_fimfetch": True,    # use fimfetch.net when Fimfiction fails
     "fimfetch_url": "https://fimfetch.net",
     "sidebar_collapsed": False,
-    "theme": "light",             # app appearance: light | dark
+    "theme": "fimfiction-light",  # app theme id (app/themes.py); old values light | dark are migrated
     "ui_scale": 1.0,
     "library_sort": "title",
     "library_sort_desc": False,
@@ -67,6 +67,8 @@ class Settings:
                         self.data["reader"].update(v)
                     else:
                         self.data[k] = v
+            if self.data.get("theme") in ("light", "dark"):      # 2.0.1 and older
+                self.data["theme"] = "fimfiction-" + self.data["theme"]
         except Exception as e:  # corrupt settings: keep a copy and continue with defaults
             log.error("Settings file unreadable (%s); using defaults", e)
             try:

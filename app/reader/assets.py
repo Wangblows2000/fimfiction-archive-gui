@@ -13,8 +13,50 @@ FONTS = ["Georgia", "Palatino Linotype", "Book Antiqua", "Cambria", "Constantia"
          "Calibri", "Verdana", "Open Sans", "Merriweather", "Literata", "Lora", "Arial"]
 
 
-def reader_css(s: dict) -> str:
-    t = THEMES.get(s.get("theme", "sepia"), THEMES["sepia"])
+def resolve_colors(s: dict) -> dict:
+    """Reader colours + background for the chosen reader theme ('light'/'sepia'/'dark' or a custom theme id)."""
+    from .. import themes
+    r, t = themes.reader_for(s.get("theme", "sepia") or "sepia")
+    r = dict(r)
+    r["bg_url"] = ""
+    if t is not None and r.get("bg_image"):
+        p = themes.asset_path(t, r["bg_image"])
+        if p:
+            r["bg_url"] = "file:///" + p.replace("\\", "/").lstrip("/")
+    return r
+
+
+def _rgba(c: str, a: float) -> str:
+    c = c.lstrip("#")
+    return "rgba(%d,%d,%d,%.3f)" % (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), float(a))
+
+
+def background_css(r: dict, url: str = "") -> str:
+    """Background image / overlay layers and the (optionally translucent) reading column."""
+    url = url or r.get("bg_url") or ""
+    out = []
+    if url:
+        size = r.get("bg_size", "cover")
+        css_size = "auto" if size == "tile" else size
+        rep = "repeat" if (size == "tile" or r.get("bg_repeat")) else "no-repeat"
+        out.append('html::before {{ content: ""; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: -2;'
+                   ' background: url("{u}") {pos} / {sz} {rep}; opacity: {op}; pointer-events: none; }}'
+                   .format(u=url.replace('"', "%22"), pos=r.get("bg_position", "center"), sz=css_size, rep=rep,
+                           op=float(r.get("bg_opacity", 1.0))))
+    if float(r.get("overlay_opacity") or 0) > 0:
+        out.append('html::after {{ content: ""; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: -1;'
+                   ' background: {c}; opacity: {op}; pointer-events: none; }}'
+                   .format(c=r.get("overlay", "#000000"), op=float(r["overlay_opacity"])))
+    po = float(r.get("page_opacity", 1.0))
+    if url or r.get("page_bg", r["bg"]) != r["bg"] or po < 1:
+        out.append("body {{ background: {c} !important; min-height: 100vh; box-shadow: 0 0 0 1px {rule}; }}"
+                   .format(c=_rgba(r.get("page_bg") or r["bg"], po), rule=_rgba(r["rule"], 0.6)))
+    return "\n".join(out)
+
+
+def reader_css(s: dict, colors: dict = None) -> str:
+    """CSS for the integrated reader.  `colors` (resolved reader theme) overrides s['theme'] (editor preview)."""
+    t = colors or resolve_colors(s)
     indent = "1.6em" if s.get("indent", True) else "0"
     return """
 html {{ background: {bg} !important; }}
@@ -43,7 +85,8 @@ mark.ffa-hl {{ background: {mark}; color: inherit; border-radius: 2px; padding: 
 ::-webkit-scrollbar {{ width: 10px; }}
 ::-webkit-scrollbar-thumb {{ background: {rule}; border-radius: 5px; }}
 """.format(font=s.get("font_family", "Georgia"), size=int(s.get("font_size", 19)), lh=float(s.get("line_height", 1.6)),
-           width=int(s.get("text_width", 760)), ps=float(s.get("paragraph_spacing", 0.9)), indent=indent, **t)
+           width=int(s.get("text_width", 760)), ps=float(s.get("paragraph_spacing", 0.9)), indent=indent,
+           **{k: t[k] for k in ("bg", "fg", "muted", "link", "rule", "head", "mark")}) + background_css(t)
 
 
 READER_JS = r"""

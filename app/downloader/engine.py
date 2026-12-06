@@ -650,6 +650,7 @@ class StoryDownloader:
         st = self.db.get_story(sid)
         if not st or not st.get("local_dir"):
             return ""
+        self.db.mark_cover_checked(sid)
         full_dir = os.path.join(self.root, st["local_dir"])
         cands = []
         html = os.path.join(self.root, st.get("html_path") or "")

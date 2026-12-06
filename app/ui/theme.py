@@ -9,22 +9,10 @@ from typing import Dict
 from .. import paths
 from ..qt import QtCore, QtGui, Qt
 
-LIGHT = {
-    "bg": "#ece6db", "panel": "#f8f5ee", "card": "#fdfbf7", "card_head": "#f1ece2", "border": "#d6cdbd",
-    "border_soft": "#e4ddd0", "text": "#333333", "muted": "#7d7466", "link": "#3b68af", "link_hover": "#29528f",
-    "accent": "#3b68af", "accent_text": "#ffffff", "top": "#3b5480", "top_text": "#f4f1ea", "top_input": "#4d6794",
-    "side": "#e2dacb", "side_hover": "#d6ccba", "side_sel": "#c9d6ea", "select": "#dde7f5", "hover": "#f3eee4",
-    "danger": "#b8433b", "ok": "#4b8f3a", "warn": "#c98a1b", "progress_bg": "#e3dccf", "input": "#ffffff",
-    "shadow": "#cfc6b5",
-}
-DARK = {
-    "bg": "#1f2226", "panel": "#272b30", "card": "#2c3036", "card_head": "#33383f", "border": "#41474f",
-    "border_soft": "#383d44", "text": "#e3e0da", "muted": "#9c978d", "link": "#7fa7e6", "link_hover": "#a3c1f0",
-    "accent": "#4f7cc2", "accent_text": "#ffffff", "top": "#1b2a42", "top_text": "#eae7e0", "top_input": "#2a3c5a",
-    "side": "#24272c", "side_hover": "#30343a", "side_sel": "#2f4466", "select": "#2f4466", "hover": "#32363d",
-    "danger": "#e0675e", "ok": "#7cc36b", "warn": "#e3a948", "progress_bg": "#3a3f46", "input": "#1d2024",
-    "shadow": "#15171a",
-}
+from .. import themes as _themes
+
+LIGHT = _themes.LIGHT
+DARK = _themes.DARK
 
 RATING_COLORS = {"Everyone": "#78ac40", "Teen": "#e8a121", "Mature": "#c03d2f"}
 STATUS_COLORS = {"Complete": "#63bd40", "Incomplete": "#f7a616", "On Hiatus": "#f97d3c", "Cancelled": "#c03d2f"}
@@ -45,17 +33,36 @@ CONTROL_H = 32          # buttons, inputs, combos
 FONT = {"base": 13, "small": 11, "caption": 12, "h3": 15, "h2": 18, "h1": 22}
 COVER_RATIO = 1.42      # height / width used for all cover thumbnails
 
+_cover_cache: "Dict[tuple, QtGui.QPixmap]" = {}
 _current: Dict[str, str] = dict(LIGHT)
+_theme: Dict[str, object] = {"id": "fimfiction-light", "builtin": True}
 
 
 def colors() -> Dict[str, str]:
     return _current
 
 
+def current_theme() -> Dict[str, object]:
+    return _theme
+
+
 def set_mode(mode: str) -> None:
+    """Apply a theme by id ('light'/'dark' from older settings still work)."""
+    apply_theme_dict(_themes.get(_themes.normalize_id(mode or "fimfiction-light")))
+
+
+def apply_theme_dict(t) -> None:
+    """Apply a (possibly unsaved, being-edited) theme dict to every painted widget and the style sheet."""
+    _theme.clear()
+    _theme.update(t)
     _current.clear()
-    _current.update(DARK if mode == "dark" else LIGHT)
-    icon.cache_clear()
+    _current.update(_themes.app_colors(t))
+    _current["top_border"] = _themes.mix(_current["top"], "#000000", 0.25)
+    _current["top_input_border"] = _themes.mix(_current["top_input"], _current["top_text"], 0.25)
+    _current["top_hover"] = _themes.mix(_current["top"], _current["top_text"], 0.14)
+    _current["top_icon"] = _themes.mix(_current["top_text"], _current["top"], 0.15)
+    _cover_cache.clear()
+    _logo_cache.clear()
 
 
 def tag_color(tag: str, kind: str = "") -> str:
@@ -76,15 +83,15 @@ def stylesheet(scale: float = 1.0) -> str:
 * {{ font-family: "Segoe UI", "Open Sans", "Noto Sans", "DejaVu Sans", sans-serif; font-size: {fs}px; color: {text}; }}
 QMainWindow, #Page, QDialog {{ background: {bg}; }}
 QToolTip {{ background: {card}; color: {text}; border: 1px solid {border}; padding: 4px; }}
-#TopBar {{ background: {top}; border-bottom: 2px solid #2a3d5e; }}
+#TopBar {{ background: {top}; border-bottom: 2px solid {top_border}; }}
 #TopBar QLabel {{ color: {top_text}; }}
 #AppTitle {{ font-size: {fs18}px; font-weight: 600; color: {top_text}; }}
-#TopBar QLineEdit {{ background: {top_input}; color: {top_text}; border: 1px solid #5f78a3; border-radius: 16px;
+#TopBar QLineEdit {{ background: {top_input}; color: {top_text}; border: 1px solid {top_input_border}; border-radius: 16px;
     padding: 5px 12px; min-height: 20px; selection-background-color: {accent}; }}
 #TopBar QLineEdit:focus {{ background: {input}; color: {text}; border-color: {link}; }}
 #TopBar QToolButton {{ color: {top_text}; background: transparent; border: none; border-radius: 6px; padding: 5px 8px; }}
-#TopBar QToolButton:hover {{ background: rgba(255,255,255,0.14); }}
-#CountBadge {{ color: {top_text}; background: rgba(255,255,255,0.12); border-radius: 10px; padding: 3px 10px; }}
+#TopBar QToolButton:hover {{ background: {top_hover}; }}
+#CountBadge {{ color: {top_text}; background: {top_hover}; border-radius: 10px; padding: 3px 10px; }}
 #Sidebar {{ background: {side}; border-right: 1px solid {border}; }}
 #Sidebar QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 9px 10px; text-align: left;
     color: {text}; font-weight: 500; }}
@@ -98,7 +105,7 @@ QToolTip {{ background: {card}; color: {text}; border: 1px solid {border}; paddi
 #Panel, QFrame[panel="true"] {{ background: {panel}; border: 1px solid {border}; border-radius: 6px; }}
 #Card {{ background: {card}; border: 1px solid {border}; border-radius: 6px; }}
 #SectionTitle {{ font-size: {fs16}px; font-weight: 600; color: {text}; padding: 2px 0; }}
-QPushButton {{ background: {card}; border: 1px solid {border}; border-radius: 5px; padding: 5px 14px; min-height: 20px; }}
+QPushButton {{ background: {button}; color: {button_text}; border: 1px solid {border}; border-radius: 5px; padding: 5px 14px; min-height: 20px; }}
 QPushButton:focus {{ border-color: {link}; }}
 QPushButton:hover {{ background: {hover}; border-color: {link}; }}
 QPushButton:pressed {{ background: {select}; }}
@@ -111,7 +118,7 @@ QToolButton:hover {{ background: {hover}; border-color: {border}; }}
 QToolButton:checked {{ background: {select}; border-color: {link}; }}
 QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
     background: {input}; border: 1px solid {border}; border-radius: 5px; padding: 5px 7px;
-    selection-background-color: {accent}; selection-color: #fff; }}
+    selection-background-color: {accent}; selection-color: {accent_text}; }}
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {link}; }}
 QComboBox::drop-down {{ border: none; width: 18px; }}
 QComboBox QAbstractItemView {{ background: {card}; border: 1px solid {border}; selection-background-color: {select};
@@ -126,6 +133,8 @@ QHeaderView::section {{ background: {card_head}; color: {muted}; border: none; b
 #FolderList::item:hover {{ background: {hover}; }}
 #FolderList::item:selected {{ background: {select}; color: {link}; }}
 QScrollArea {{ border: none; background: transparent; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QAbstractScrollArea {{ background: {panel}; }}
 QScrollBar:vertical {{ background: transparent; width: 11px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {border}; border-radius: 4px; min-height: 30px; }}
 QScrollBar::handle:vertical:hover {{ background: {muted}; }}
@@ -174,7 +183,8 @@ QTreeWidget#FolderTree::item {{ padding: 5px 4px; border-radius: 4px; }}
 QTreeWidget#FolderTree::item:hover {{ background: {hover}; }}
 QTreeWidget#FolderTree::item:selected {{ background: {select}; color: {link}; }}
 QTreeView::branch {{ background: transparent; }}
-QTreeView::branch:selected {{ background: transparent; }}
+QTreeView::branch:selected, QTreeView::branch:selected:active, QTreeView::branch:selected:!active {{ background: transparent; }}
+QTreeWidget#FolderTree {{ show-decoration-selected: 0; selection-background-color: {select}; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
     width: 16px; border: none; background: transparent; subcontrol-origin: border; }}
 QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-position: top right; }}
@@ -193,35 +203,122 @@ QHeaderView::section:hover {{ color: {link}; }}
 
 
 # ----------------------------------------------------------------- icons
-@lru_cache(maxsize=512)
+_svg_cache: Dict[str, str] = {}
+_render_cache: Dict[tuple, QtGui.QPixmap] = {}
+
+
+def _svg(name: str) -> str:
+    if name not in _svg_cache:
+        p = paths.asset("icons", name + ".svg")
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                _svg_cache[name] = f.read()
+        except OSError:
+            _svg_cache[name] = ""
+    return _svg_cache[name]
+
+
+def _render(name: str, col: str, w: int, h: int) -> QtGui.QPixmap:
+    key = (name, col, w, h)
+    pm = _render_cache.get(key)
+    if pm is None:
+        pm = QtGui.QPixmap()
+        pm.loadFromData(QtCore.QByteArray(_svg(name).replace("currentColor", col).encode("utf-8")), "SVG")
+        if not pm.isNull():
+            pm = pm.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        if len(_render_cache) > 2000:
+            _render_cache.clear()
+        _render_cache[key] = pm
+    return pm
+
+
+class _ThemedIconEngine(QtGui.QIconEngine):
+    """Renders an SVG icon in a theme colour looked up at paint time, so every icon follows live theme
+    changes (including Custom Theme Editor previews) without each widget having to be updated."""
+
+    def __init__(self, name: str, key: str):
+        super().__init__()
+        self.name, self.key = name, key
+
+    def _color(self, mode) -> str:
+        if mode == QtGui.QIcon.Disabled:
+            return _current.get("muted", "#888888")
+        return _current.get(self.key) or _current["text"]
+
+    def pixmap(self, size, mode, state):
+        w, h = max(1, size.width()), max(1, size.height())
+        return _render(self.name, self._color(mode), w * 2, h * 2)
+
+    def paint(self, painter, rect, mode, state):
+        pm = _render(self.name, self._color(mode), rect.width() * 2, rect.height() * 2)
+        if not pm.isNull():
+            painter.drawPixmap(rect, pm)
+
+    def clone(self):
+        return _ThemedIconEngine(self.name, self.key)
+
+
+_engines = []
+
+
+@lru_cache(maxsize=1024)
 def icon(name: str, color: str = "", size: int = 20) -> QtGui.QIcon:
-    col = color or _current["text"]
-    p = paths.asset("icons", name + ".svg")
-    if not os.path.exists(p):
+    """Icon `name` from assets/icons.  `color` is a theme key ('top_text', 'accent_text', ...) or empty for
+    the text colour - both follow the theme live - or a fixed '#rrggbb'."""
+    if not _svg(name):
         return QtGui.QIcon()
-    with open(p, "r", encoding="utf-8") as f:
-        svg = f.read().replace("currentColor", col)
-    pm = QtGui.QPixmap()
-    pm.loadFromData(QtCore.QByteArray(svg.encode("utf-8")), "SVG")
-    if pm.isNull():
-        return QtGui.QIcon(p)
-    pm = pm.scaled(size * 2, size * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-    pm.setDevicePixelRatio(2.0)
-    return QtGui.QIcon(pm)
+    if color.startswith("#"):
+        pm = _render(name, color, size * 2, size * 2)
+        pm.setDevicePixelRatio(2.0)
+        return QtGui.QIcon(pm)
+    eng = _ThemedIconEngine(name, color or "text")
+    _engines.append(eng)
+    return QtGui.QIcon(eng)
+
+
+def palette() -> QtGui.QPalette:
+    """Qt palette matching the theme (covers widgets the style sheet does not reach: viewports, selections)."""
+    c = _current
+    pal = QtGui.QPalette()
+    for role, key in ((QtGui.QPalette.Window, "bg"), (QtGui.QPalette.WindowText, "text"), (QtGui.QPalette.Base, "panel"),
+                      (QtGui.QPalette.AlternateBase, "card"), (QtGui.QPalette.Text, "text"), (QtGui.QPalette.Button, "button"),
+                      (QtGui.QPalette.ButtonText, "button_text"), (QtGui.QPalette.Highlight, "select"),
+                      (QtGui.QPalette.HighlightedText, "text"), (QtGui.QPalette.ToolTipBase, "card"),
+                      (QtGui.QPalette.ToolTipText, "text"), (QtGui.QPalette.Link, "link"),
+                      (QtGui.QPalette.PlaceholderText, "muted"), (QtGui.QPalette.Mid, "border"),
+                      (QtGui.QPalette.Midlight, "border_soft"), (QtGui.QPalette.Shadow, "shadow")):
+        pal.setColor(role, QtGui.QColor(c[key]))
+    pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Text, QtGui.QColor(c["muted"]))
+    pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor(c["muted"]))
+    pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.WindowText, QtGui.QColor(c["muted"]))
+    return pal
+
+
+_logo_cache: Dict[int, QtGui.QPixmap] = {}
 
 
 def logo_pixmap(size: int = 28) -> QtGui.QPixmap:
+    """The current theme's application logo, or FAG's own (the bundled asset is never modified)."""
+    hit = _logo_cache.get(size)
+    if hit is not None:
+        return hit
     pm = QtGui.QPixmap()
-    with open(paths.asset("icons", "logo.svg"), "rb") as f:
-        pm.loadFromData(f.read(), "SVG")
+    custom = _themes.asset_path(_theme, ((_theme.get("logos") or {}).get("app") or "")) if _theme else ""
+    if custom:
+        pm.load(custom)
+    if pm.isNull():
+        with open(paths.asset("icons", "logo.svg"), "rb") as f:
+            pm.loadFromData(f.read(), "SVG")
     if pm.isNull():
         pm = QtGui.QPixmap(size, size)
-        pm.fill(QtGui.QColor("#3b68af"))
-    return pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        pm.fill(QtGui.QColor(_current["accent"]))
+    out = pm.scaled(size * 2, size * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    out.setDevicePixelRatio(2.0)
+    _logo_cache[size] = out
+    return out
 
 
 # ---------------------------------------------------------------- covers
-_cover_cache: "Dict[tuple, QtGui.QPixmap]" = {}
 
 
 def placeholder_cover(title: str, w: int, h: int) -> QtGui.QPixmap:
@@ -312,3 +409,6 @@ def human_date(iso: str) -> str:
     if not iso:
         return ""
     return iso[:10]
+
+
+apply_theme_dict(_themes._builtin("fimfiction-light"))
