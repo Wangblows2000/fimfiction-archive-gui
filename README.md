@@ -77,10 +77,10 @@ there yet, build them yourself with [BUILDING.md](BUILDING.md), or run from sour
   - The plain `FAG-linux-x86_64` binary works the same way.
 * **Android:**
   - Copy `FAG-Reader.apk` to the phone and allow installing from that source.
-  - The APK is signed with a debug key. See [Android application](#9-android-application).
+  - The APK is signed with a debug key. See [Android application](#android-application).
 
 All builds keep their data **next to the program file**; nothing is installed system-wide. See
-[Data storage and privacy](#11-data-storage-and-privacy).
+[Data storage and privacy](#data-storage-and-privacy).
 
 ## Getting started
 
@@ -202,7 +202,7 @@ checked on a real Android system. Details are in [android/README.md](android/REA
   verified against a faithful local mock and not the live site. If the site's markup changes, indexing may need an
   update.
 * **Windows builds were tested under Wine, not on real Windows.**
-* **The Android app has never run on a device or emulator.** See [above](#9-android-application).
+* **The Android app has never run on a device or emulator.** See [above](#android-application).
 * **The Dreamcast reader was tested in Flycast only.**
   - Self-boot CD-Rs do not boot on every console revision.
   - The reader shows no images inside stories and no bold or italic text.

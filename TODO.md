@@ -1,8 +1,14 @@
 # TODO
-All v2.0 directive phases implemented and tested (see BUILD_LOG.md).
+
 Open:
-- [ ] Run Android UI on a real device/emulator (not possible here: no KVM)
-- [ ] Verify parsers against live fimfiction.net group/author pages (blocked by Cloudflare from build machine)
-- [ ] Code-sign Windows exe / release-sign APK
-- [ ] Drag-and-drop folder nesting
-- [x] DOS reader: READ.BAT uses MORE, which DOSBox lacks -> ship own pager (user report 2026-12-06)
+- [ ] Run the Android app on a real device or emulator (no KVM in the build environment)
+- [ ] Verify group, folder, author and story parsing against live fimfiction.net (Cloudflare blocks the build machine)
+- [ ] Test the Windows builds on real Windows 10/11 and Windows 7 (only Wine so far)
+- [ ] Test a Dreamcast disc on real hardware
+- [ ] Code-sign the Windows executables; release-sign the APK
+- [ ] macOS build
+- [ ] Drag-and-drop folder nesting in the Library sidebar
+- [ ] Multi-disc Dreamcast sets
+
+Done in 2.0.2: theme system and editor, themed exports (HTML, legacy, Android, Dreamcast), full Android
+archiver, import checksum/path verification, performance work (see CHANGELOG.md).

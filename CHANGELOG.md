@@ -81,7 +81,7 @@ Measured with `tools/bench.py` on the same machine before and after. Details are
 - Android built-in themes are named like the desktop ones (*Fimfiction Light* / *Fimfiction Dark*).
 
 ### Known limitations
-Unchanged from 2.0.1 except where noted in [README → Known limitations](README.md#12-known-limitations).
+Unchanged from 2.0.1 except where noted in [README → Known limitations](README.md#known-limitations).
 
 ## 2.0.1 — 2026-12-06
 - **Experimental Sega Dreamcast export:**
