@@ -409,3 +409,94 @@ def test_export_page(gui, tmp_path):
             assert expect in ep.log.toPlainText().splitlines()[-1], ep.log.toPlainText()[-300:]
     finally:
         _QW.QFileDialog.getOpenFileName = orig
+
+
+def test_theme_editor_workflow(gui, tmp_path, monkeypatch):
+    """Custom Theme Editor: new preset, live preview, background and logo images, save and use (applied app-wide),
+    persistence across editor sessions, revert/reset, duplicate, rename, export/import, delete with fallback."""
+    from app.qt import QtWidgets, QtGui
+    from app import themes
+    from app.ui import theme
+    from app.ui.theme_editor import ThemeEditor
+    app, win, ctx = gui["app"], gui["win"], gui["ctx"]
+    answers = []
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", staticmethod(lambda *a, **k: (answers.pop(0), True)))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", staticmethod(lambda *a, **k: QtWidgets.QMessageBox.Yes))
+    files = []
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (files.pop(0), "")))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (files.pop(0), "")))
+    imgs = []
+    for i, col in enumerate(("#335577", "#aa2244", "#22aa66")):
+        im = QtGui.QImage(64, 48, QtGui.QImage.Format_RGB32)
+        im.fill(QtGui.QColor(col))
+        p = str(tmp_path / ("img%d.png" % i))
+        assert im.save(p)
+        imgs.append(p)
+
+    ed = ThemeEditor(ctx, win)
+    ed.show()
+    _pump(app, 0.3)
+    assert ed.work["id"] == "fimfiction-light" and not ed.btn["del"].isEnabled()      # built-ins are read-only
+    answers.append("GUI Test Theme")
+    ed._new()
+    tid = ed.work["id"]
+    assert ed.work["name"] == "GUI Test Theme" and not ed.work.get("builtin")
+    # live preview: an edit restyles the main window before anything is saved
+    ed._app_color("top", "#123456")
+    _wait(app, lambda: theme.colors()["top"] == "#123456", 5, "live preview")
+    assert "#123456" in app.styleSheet().lower() and ctx.settings.get("theme") != tid
+    files += [imgs[0], imgs[1], imgs[2]]
+    ed._choose_image("bg")
+    ed._choose_image("app")
+    ed._choose_image("reader")
+    ed._use()                                                     # Save and use this theme
+    assert ctx.settings.get("theme") == tid and theme.colors()["top"] == "#123456"
+    for i in range(4):                                            # applied to every page, not just the editor
+        win.go(i)
+        _pump(app, 0.2)
+        assert win.palette().color(QtGui.QPalette.Window).name() == theme.colors()["bg"]
+    ed.close()
+    _pump(app, 0.2)
+    assert theme.colors()["top"] == "#123456"                     # still in use after closing the editor
+
+    # persistence: a new editor session (and the file on disk) has the colours, background and both logos
+    t = themes.load(tid)
+    assert t["app"]["top"] == "#123456" and t["reader"]["bg_image"] and set(t["logos"]) == {"app", "reader"}
+    for rel in [t["reader"]["bg_image"]] + list(t["logos"].values()):
+        assert os.path.isfile(themes.asset_path(t, rel))
+    ed = ThemeEditor(ctx, win, select=tid)
+    assert ed.work["id"] == tid and ed.rows["top"].value.lower() == "#123456" and ed.work["reader"]["bg_image"]
+    # revert and reset restore the saved preset / the base colours
+    ed._app_color("top", "#654321")
+    assert ed.dirty
+    ed._load(tid)                                                 # Revert changes
+    assert ed.rows["top"].value.lower() == "#123456" and not ed.dirty
+    ed._reset_all()
+    assert ed.work["app"] == {} and ed.rows["top"].value.lower() == themes.app_colors({"base": ed.work["base"]})["top"]
+    ed._load(tid)
+    # duplicate, rename
+    ed._dup()
+    dup = ed.work["id"]
+    assert dup != tid and ed.work["name"] == "GUI Test Theme (custom)" and themes.load(dup)["app"]["top"] == "#123456"
+    answers.append("Renamed Copy")
+    ed._rename()
+    assert themes.load(dup)["name"] == "Renamed Copy"
+    # export the theme and import it back as a new preset
+    out = str(tmp_path / "gui-test.fagtheme")
+    files.append(out)
+    ed._fill_list(tid)
+    ed._export()
+    assert os.path.isfile(out)
+    before = {x["id"] for x in themes.list_themes()}
+    files.append(out)
+    ed._import()
+    new_ids = {x["id"] for x in themes.list_themes()} - before
+    assert len(new_ids) == 1
+    imp = themes.load(new_ids.pop())
+    assert imp["app"]["top"] == "#123456" and imp["reader"]["bg_image"] and set(imp["logos"]) == {"app", "reader"}
+    # deleting the theme in use falls back to Fimfiction Light everywhere
+    ed._fill_list(tid)
+    ed._delete()
+    assert tid not in {x["id"] for x in themes.list_themes()}
+    assert ctx.settings.get("theme") == "fimfiction-light" and theme.colors()["top"] != "#123456"
+    ed.close()
