@@ -99,12 +99,19 @@ Every step is explained in the [user guide](docs/USER_GUIDE.md).
 
 ## Screenshot gallery
 
-All screenshots are real captures of FAG running on invented demo data. No real stories or user data appear in
-them.
+The screenshots below are real captures of FAG running on a real library. FAG archived 15 public Fimfiction
+stories itself on 2026-12-06. The covers are the stories' own cover images. Fimfiction showed this build machine a
+Cloudflare check, so the downloader used its fimfetch.net fallback for the text and metadata, as the queue
+screenshot shows. The covers came from Fimfiction's image server. The folder, the favourites and the reading
+progress were made by using the app. Two kinds of screenshot still use invented demo data: groups and authors,
+because Fimfiction's group and user pages could not be reached, and theme previews, which show a built-in sample
+page. No account, cookie or personal data appears in any screenshot. The stories, covers and illustrations shown belong to their authors and artists.
+They appear only to show what the archiver does. [docs/screenshots/README.md](docs/screenshots/README.md) lists
+which screenshots use which data.
 
 | | |
 |---|---|
-| ![Library, detailed view](docs/screenshots/linux/desktop-library-detailed.png) Library, detailed view | ![Group overview](docs/screenshots/linux/desktop-group-overview.png) Group with nested folders |
+| ![Library, detailed view](docs/screenshots/linux/desktop-library-detailed.png) Library, detailed view | ![Story preview](docs/screenshots/linux/desktop-story-preview.png) Story preview with metadata |
 | ![Reader](docs/screenshots/linux/desktop-reader.png) Reader | ![Reading dashboard](docs/screenshots/linux/desktop-reading-dashboard.png) Reading dashboard |
 | ![Downloader queue](docs/screenshots/linux/desktop-downloader-queue.png) Downloader queue | ![Export Centre](docs/screenshots/linux/desktop-export-centre.png) Export Centre |
 | ![Custom Theme Editor](docs/screenshots/linux/desktop-theme-editor.png) Custom Theme Editor | ![Midnight Library theme](docs/screenshots/linux/desktop-theme-midnight-library.png) Midnight Library theme |
@@ -153,13 +160,14 @@ Authors, Reading and Export**.
 * Phones get a bottom bar; tablets and landscape get a side rail and grid.
 
 **Status: unverified on devices.** The build machine has no hardware virtualisation, so the app was tested only
-on the JVM: 16 core tests against the mock server and 13 Robolectric UI tests. The screenshots are JVM renders.
+on the JVM: 16 core tests against the mock server and 13 Robolectric UI tests. The screenshots are JVM renders. The library and story screenshots show the real
+15-story library from the desktop, imported as a `.fagz` through the app's own *Import* path.
 The foreground service, file pickers, notifications and the in-app browser's Cloudflare flow have not been
 checked on a real Android system. Details are in [android/README.md](android/README.md).
 
 | | | |
 |---|---|---|
-| ![Android library](docs/screenshots/android/phone-library.png) | ![Android group](docs/screenshots/android/phone-group.png) | ![Android themes](docs/screenshots/android/phone-themes.png) |
+| ![Android library](docs/screenshots/android/phone-library.png) | ![Android story details](docs/screenshots/android/phone-story-details.png) | ![Android themes](docs/screenshots/android/phone-themes.png) |
 
 ## Dreamcast and DOS experimental builds
 

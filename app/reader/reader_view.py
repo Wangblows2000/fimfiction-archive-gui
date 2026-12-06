@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 
@@ -68,8 +69,15 @@ class WebBackend(QtCore.QObject):
     def widget(self):
         return self.view
 
-    def load(self, path: str):
+    def load(self, path: str, cover: str = ""):
+        self._cover = cover
         self.view.load(QUrl.fromLocalFile(path))
+
+    def show_local_cover(self):
+        """The export's cover <img> points at fimfiction.net; show the archived copy instead (works offline)."""
+        if getattr(self, "_cover", ""):
+            self.run("(function(){var i=document.querySelector('img.cover');if(i&&i.src!==%s)i.src=%s;})()"
+                     % ((json.dumps(QUrl.fromLocalFile(self._cover).toString()),) * 2))
 
     def run(self, js: str, cb: Optional[Callable[[Any], None]] = None):
         if cb is None:
@@ -131,10 +139,13 @@ class TextBackend(QtCore.QObject):
     def widget(self):
         return self.view
 
-    def load(self, path: str):
+    def load(self, path: str, cover: str = ""):
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             html = f.read()
         self.titles = parse_export(html)["chapters"] or ["Story"]
+        if cover:
+            url = QUrl.fromLocalFile(cover).toString()
+            html = re.sub(r'(<img[^>]*class="cover"[^>]*src=")[^"]*(")', lambda m: m.group(1) + url + m.group(2), html, count=1)
         self.view.setHtml(html)
         self._index()
         QtCore.QTimer.singleShot(0, lambda: self.loaded.emit(True))
@@ -504,7 +515,12 @@ class ReaderView(QtWidgets.QWidget):
         self.reading = self.ctx.db.get_reading(sid)
         self._restoring = True
         self._session_start = time.monotonic()
-        self.backend.load(path)
+        cover = ""
+        cp = st.get("cover_path") or ""
+        if cp and os.path.dirname(cp) == os.path.dirname(st["html_path"]):
+            cover = os.path.join(self.ctx.settings.stories_dir(), cp)
+            cover = cover if os.path.isfile(cover) else ""
+        self.backend.load(path, cover)
         self.timer.start()
         self._last_activity = time.monotonic()
         self._reload_notes()
@@ -521,6 +537,8 @@ class ReaderView(QtWidgets.QWidget):
         if not ok or self.sid is None:
             return
         self.backend.set_css(self.ctx.settings.reader())
+        if hasattr(self.backend, "show_local_cover"):
+            self.backend.show_local_cover()
         r = self.reading
         if r.get("chapter") or r.get("chapter_frac"):
             ch, frac = int(r.get("chapter") or 0), float(r.get("chapter_frac") or 0)

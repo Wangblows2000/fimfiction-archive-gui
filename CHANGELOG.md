@@ -54,16 +54,23 @@ Measured with `tools/bench.py` on the same machine before and after. Details are
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 - The library loads lazily: list views read light rows on demand instead of building full story objects for the
   whole library. On a 50,000-story library, measured in a fresh process:
-  - window start-up: 10.3 s → 1.2 s
-  - search as you type: 4.7 s → 0.37 s
-  - reload: 2.3 s → 0.17 s
-  - peak memory: 891 MB → 338 MB
+  - window start-up: 10.5 s → 1.1 s
+  - search as you type: 4.3 s → 0.35 s
+  - reload: 2.4 s → 0.16 s
+  - peak memory: 892 MB → 337 MB
 - Cached distinct values, folder lists and automatic-collection counts, invalidated whenever the library changes.
-- Covers are decoded in the background at display size, with an LRU cache bounded to 96 MB. The first grid paint
-  with 400 covers dropped from 1.1 s to 0.41 s.
+- Covers are decoded in the background at display size, with an LRU cache bounded to 96 MB. Scrolling ten screens
+  of a grid with 400 covers dropped from 1.1 s to 0.39 s. The first paint was already fast and is unchanged.
+  Peak memory in that test is about 12 % higher, because decoded covers stay cached (within the 96 MB bound).
 - ZIP exports compress on all CPU cores in an ordered pipeline. Formats that are already compressed (JPEG, PNG,
   GIF, WebP and others) are stored rather than compressed again. A 10,000-story ZIP export with both HTML readers
-  went from 12.2 s to about 7.4 s, with the same output size.
+  went from 12.8 s to 6.6 s, with the same output size.
+- Metadata indexing (*Rebuild library index from disk*, and the end of every download) parses only what it needs:
+  2.4–2.5× faster at every library size.
+- Importing an archive is about 2× faster from 10,000 stories up, even though it now verifies every checksum.
+  For small archives (1,000 stories) it is about 1.3× slower than 2.0.1, because of that verification.
+- Not faster: opening a story in the reader (about 10 ms either way) and the Reading dashboard (within the
+  noise of the measurement).
 
 ### Fixed
 - **Security: Import archive could write outside the library.** The desktop import did not check the paths
@@ -72,8 +79,16 @@ Measured with `tools/bench.py` on the same machine before and after. Details are
   on any unsafe path (`..`, absolute paths, drive letters, backslashes), a missing manifest or a damaged file.
   The import also runs in the background now. Regression tests are in `tests/test_backend.py` and
   `tests/test_gui.py`. The Android importer already had these checks.
+- **Stories archived through the fimfetch.net fallback had almost no metadata.** When Fimfiction refused the
+  story page (for example behind a Cloudflare check), the story text still came from fimfetch, but rating, status,
+  genres, characters, likes, views and the update date stayed empty, and a story whose file has no cover image got
+  no cover. FAG now reads fimfetch's story page in that case and fills in the fields that are still empty. It never
+  replaces anything read from Fimfiction. Tested against a mock fimfetch page (`test_fimfetch_metadata_fallback`) and
+  on 15 real stories.
 - **Fresh clones were missing `app/database/`.** An unanchored `database/` rule in `.gitignore`, meant for user
   data, also hid the source package. Data-directory rules are now anchored to the repository root.
+- The desktop reader loaded the cover at the top of a story from fimfiction.net instead of the archived copy, so
+  it was missing offline or when the image server was slow. It now shows the archived `cover.jpg`.
 - The story copies in HTML exports (`read.html`) showed a broken cover, because they pointed at the remote URL.
   They now use the archived cover.
 - `pycdlib`, needed for disc images, is now listed in both requirements files.

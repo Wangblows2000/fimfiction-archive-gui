@@ -487,6 +487,27 @@ class StoryDownloader:
     def fallback_enabled(self) -> bool:
         return bool(self.settings.get("fallback_fimfetch", True) and self.settings.get("fimfetch_url"))
 
+    def fimfetch_metadata(self, sid: int, cancel=None) -> Dict[str, Any]:
+        """Fill in metadata from fimfetch.net's story page when Fimfiction's could not
+        be read.  Only fields that are still empty are written, so nothing read from
+        Fimfiction is ever replaced by fimfetch's (possibly older) snapshot."""
+        url = self.settings.get("fimfetch_url").rstrip("/") + "/story/%d" % sid
+        text, final = self.client.get_text(url, cancel)
+        meta = parser.parse_fimfetch_story_page(text, final)
+        # counts come from the archived file itself; a snapshot's chapter count must not
+        # become the minimum the export is checked against
+        for k in ("chapters", "chapter_titles", "words"):
+            meta.pop(k, None)
+        st = self.db.get_story(sid) or {}
+        fill = {}
+        for k, v in meta.items():
+            cur = st.get(k)
+            if not cur or cur == [] or (k == "title" and cur == "Story %d" % sid):
+                fill[k] = v
+        if fill:
+            self.db.upsert_story(sid, fill)
+        return fill
+
     def download(self, sid: int, cancel: Optional[threading.Event] = None,
                  progress: Optional[Callable[[Dict[str, Any]], None]] = None, force: bool = False,
                  allow_fallback: bool = False, blacklist=None) -> Dict[str, Any]:
@@ -517,6 +538,14 @@ class StoryDownloader:
                     raise
                 meta_error = e
                 log.warning("Story page for %d failed (%s); continuing with listing metadata", sid, e)
+                if self.fallback_enabled():
+                    try:
+                        got = self.fimfetch_metadata(sid, cancel)
+                        log.info("Story %d: %d metadata fields filled from fimfetch", sid, len(got))
+                    except FetchError as e2:
+                        if e2.code == "cancelled":
+                            raise
+                        log.warning("fimfetch story page for %d failed too (%s)", sid, e2)
         if blacklist is not None:        # tags may only be known after the story page was read
             hit = blacklist(sid)
             if hit:

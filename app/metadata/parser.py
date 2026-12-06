@@ -491,6 +491,72 @@ def parse_story_page(html: str, page_url: str) -> Dict[str, Any]:
     return d
 
 
+_MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
+
+
+def _fimfetch_date(txt: str) -> str:
+    """'Oct 25th, 2011' -> '2011-10-25' ('' when unrecognised)."""
+    m = re.search(r"([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})", txt or "")
+    if not m or m.group(1).lower() not in _MONTHS:
+        return ""
+    return "%s-%02d-%02d" % (m.group(3), _MONTHS[m.group(1).lower()], int(m.group(2)))
+
+
+def parse_fimfetch_story_page(html: str, page_url: str) -> Dict[str, Any]:
+    """Metadata from a fimfetch.net story page (``/story/<id>``).
+
+    Used only when Fimfiction's own story page cannot be read, so archived copies
+    still get their rating, status, genres, characters, counts, dates and cover.
+    fimfetch keeps a snapshot, so this is a fallback and never preferred."""
+    s = soup_of(html)
+    cell = s.select_one("section.fic-cell") or s
+    d: Dict[str, Any] = {}
+    h = cell.select_one(".details h2 a")
+    if h is not None and _text(h):
+        d["title"] = _text(h)
+    au = cell.select_one(".details .author a")
+    if au is not None and _text(au):
+        d["author"] = _text(au)
+    cv = cell.select_one("header > a[href*='cdn-img.fimfiction.net/story/']")
+    if cv is not None:
+        d["cover_url"] = best_cover_url(cv.get("href", ""))
+    sd = cell.select_one(".desc_short")
+    if sd is not None and _text(sd):
+        d["short_description"] = _text(sd)
+    desc = cell.select_one("section.description")
+    if desc is not None and _text(desc):
+        d["description"] = _text(desc)
+    for key, sel in (("likes", ".popular .likes"), ("dislikes", ".popular .dislikes"), ("views", ".popular .views"),
+                     ("words", ".ficstats .words")):
+        el = cell.select_one(sel)
+        if el is not None and _int(_text(el)):
+            d[key] = _int(_text(el))
+    r = cell.select_one(".rating .frating")
+    if r is not None and _text(r).lower() in RATING_WORDS:
+        d["rating"] = RATING_WORDS[_text(r).lower()]
+    st = cell.select_one(".rating .fstatus")
+    if st is not None:
+        w = _text(st).lower().replace(" ", "-")
+        d["status"] = STATUS_WORDS.get(w) or STATUS_WORDS.get(w.replace("on-", ""), "")
+        if not d["status"]:
+            d.pop("status")
+    genres = [_text(g) for g in cell.select(".rating .ftag") if _text(g)]
+    chars = [c.get("title", "").strip() for c in cell.select(".characters img.character") if c.get("title", "").strip()]
+    if genres or chars:
+        d["genres"] = list(dict.fromkeys(genres))
+        d["characters"] = list(dict.fromkeys(chars))
+        d["tags"] = list(dict.fromkeys(genres + chars))
+    titles = [_text(t) for t in cell.select(".chapterlist .chapter_title") if _text(t)]
+    if titles:
+        d["chapter_titles"], d["chapters"] = titles, len(titles)
+    for key, sel in (("published", "footer .published span"), ("updated", "footer .updated span")):
+        el = cell.select_one(sel)
+        v = _fimfetch_date(_text(el)) if el is not None else ""
+        if v:
+            d[key] = v
+    return d
+
+
 # ---------------------------------------------------------- export (story)
 _ARTICLE_RE = re.compile(r"<article\b[^>]*>", re.I)
 _HEADER_END_RE = re.compile(r"</header\s*>", re.I)

@@ -43,7 +43,77 @@ same benchmark harness. Every number here was measured; nothing was estimated or
 
 ## Results
 
-__TABLES__
+### Start-up and GUI (fresh process, offscreen)
+
+| Measurement | 1,000 stories: 2.0.1 → 2.0.2 | 10,000 stories: 2.0.1 → 2.0.2 | 25,000 stories: 2.0.1 → 2.0.2 | 50,000 stories: 2.0.1 → 2.0.2 |
+|---|---|---|---|---|
+| Start-up to window ready (imports + window) | 813 → **615** (1.3× faster) | 2,749 → **811** (3.4× faster) | 5,096 → **1,006** (5.1× faster) | 10,500 → **1,134** (9.3× faster) |
+| Library reload (all stories) | 53.9 → **19.5** (2.8× faster) | 364 → **43.1** (8.4× faster) | 1,013 → **89.1** (11.4× faster) | 2,436 → **163** (14.9× faster) |
+| Search as you type (one term, UI) | 48.1 → **23.2** (2.1× faster) | 754 → **54.0** (14.0× faster) | 1,768 → **102** (17.4× faster) | 4,305 → **354** (12.2× faster) |
+| Clear search, back to all stories | 47.1 → **13.9** (3.4× faster) | 443 → **48.6** (9.1× faster) | 1,218 → **125** (9.7× faster) | 2,637 → **253** (10.4× faster) |
+| Open a folder | 19.0 → **12.8** (1.5× faster) | 106 → **24.3** (4.4× faster) | 270 → **29.0** (9.3× faster) | 518 → **40.7** (12.7× faster) |
+| Scroll 10 pages | 126 → **104** (1.2× faster) | 105 → **96.3** (about the same) | 103 → **113** (about the same) | 118 → **108** (about the same) |
+| Open a story in the reader | 9.4 → **10.7** (1.1× slower) | 10.0 → **11.7** (1.2× slower) | — | — |
+| Reading dashboard | 197 → **148** (1.3× faster) | 224 → **272** (1.2× slower) | 239 → **244** (about the same) | 304 → **253** (1.2× faster) |
+| Peak memory (MB) | 358 → **348** (same) | 426 → **356** (-16 %) | 603 → **338** (-44 %) | 892 → **337** (-62 %) |
+
+### Database
+
+| Measurement | 1,000 stories: 2.0.1 → 2.0.2 | 10,000 stories: 2.0.1 → 2.0.2 | 25,000 stories: 2.0.1 → 2.0.2 | 50,000 stories: 2.0.1 → 2.0.2 |
+|---|---|---|---|---|
+| Open database | 1.3 → **0.7** (1.9× faster) | 1.6 → **0.7** (2.3× faster) | 1.4 → **0.7** (2.0× faster) | 1.2 → **0.8** (1.5× faster) |
+| Library query, all stories (as the UI uses it) | 31.7 → **1.9** (16.7× faster) | 270 → **11.9** (22.7× faster) | 768 → **31.2** (24.6× faster) | 1,770 → **73.3** (24.2× faster) |
+| Library query, all stories as full records | 27.0 → **12.7** (2.1× faster) | 294 → **133** (2.2× faster) | 903 → **391** (2.3× faster) | 1,907 → **828** (2.3× faster) |
+| Search, one term | 22.0 → **9.1** (2.4× faster) | 272 → **134** (2.0× faster) | 840 → **325** (2.6× faster) | 1,781 → **671** (2.7× faster) |
+| Search, three terms | 19.8 → **8.2** (2.4× faster) | 307 → **118** (2.6× faster) | 728 → **289** (2.5× faster) | 1,887 → **701** (2.7× faster) |
+| Filter by tag | 5.4 → **2.3** (2.3× faster) | 68.8 → **28.2** (2.4× faster) | 218 → **71.7** (3.0× faster) | 362 → **157** (2.3× faster) |
+| Tag + rating + status filter | 1.9 → **1.1** (1.7× faster) | 20.8 → **10.1** (2.1× faster) | 49.8 → **34.2** (1.5× faster) | 109 → **58.1** (1.9× faster) |
+| Automatic collection counts | 2.6 → **0.8** (3.2× faster) | 28.6 → **7.9** (3.6× faster) | 72.8 → **26.1** (2.8× faster) | 169 → **48.4** (3.5× faster) |
+| List folders | 5.1 → **1.1** (4.6× faster) | 63.8 → **23.2** (2.8× faster) | 160 → **60.6** (2.6× faster) | 390 → **136** (2.9× faster) |
+| Folder contents | 2.3 → **1.0** (2.3× faster) | 26.1 → **10.2** (2.6× faster) | 95.2 → **27.8** (3.4× faster) | 150 → **64.5** (2.3× faster) |
+| Filter panel choices | 5.7 → **6.4** (1.1× slower) | 67.7 → **54.7** (1.2× faster) | 158 → **127** (1.2× faster) | 349 → **311** (1.1× faster) |
+| 200 single-story reads | 5.4 → **3.1** (1.7× faster) | 6.7 → **3.0** (2.2× faster) | 5.8 → **3.0** (1.9× faster) | 6.5 → **3.7** (1.8× faster) |
+| Peak memory (MB) | 34.6 → **26.7** (-23 %) | 140 → **67.4** (-52 %) | 314 → **134** (-57 %) | 606 → **246** (-59 %) |
+
+### Export, import and indexing (story files on disk)
+
+| Measurement | 1,000 stories: 2.0.1 → 2.0.2 | 10,000 stories: 2.0.1 → 2.0.2 | 25,000 stories: 2.0.1 → 2.0.2 | 50,000 stories: 2.0.1 → 2.0.2 |
+|---|---|---|---|---|
+| ZIP export with HTML + legacy readers | 1,419 → **673** (2.1× faster) | 12,810 → **6,609** (1.9× faster) | 30,373 → **16,338** (1.9× faster) | 61,872 → **35,606** (1.7× faster) |
+| ZIP size (MB) | 9.5 → **9.5** (same) | 94.8 → **95.0** (same) | 237 → **238** (same) | 474 → **476** (same) |
+| Verify ZIP checksums | 197 → **181** (about the same) | 1,695 → **1,806** (about the same) | 4,571 → **4,491** (about the same) | 8,570 → **9,044** (about the same) |
+| ZIP export, no readers | 668 → **397** (1.7× faster) | 6,458 → **3,899** (1.7× faster) | 16,600 → **9,530** (1.7× faster) | 32,810 → **19,648** (1.7× faster) |
+| Import that ZIP into an empty library | 890 → **1,132** (1.3× slower) | 9,719 → **4,412** (2.2× faster) | 24,433 → **13,213** (1.8× faster) | 55,872 → **27,144** (2.1× faster) |
+| Rebuild library index from disk (metadata indexing) | 2,369 → **997** (2.4× faster) | 24,424 → **9,887** (2.5× faster) | 61,404 → **24,845** (2.5× faster) | 124,314 → **51,463** (2.4× faster) |
+
+### Grid view with covers (1,000 stories, 400 JPEG covers)
+
+| Measurement | 2.0.1 | 2.0.2 | Change |
+|---|---|---|---|
+| covers settled after scroll | 13.1 | 12.0 | about the same |
+| grid first paint | 27.2 | 25.9 | about the same |
+| grid scroll 10 screens | 1,124 | 392 | 2.9× faster |
+| peak rss mb | 371 | 416 | +12 % |
+
+"—" means not measured: the 25,000 and 50,000-story GUI libraries have no story files, so no story could be
+opened. "about the same" means inside the noise band described above.
+
+### Reading the results
+
+* **Faster.** Start-up, reloading, searching and folder navigation, by 1.3–3× at 1,000 stories and by 9–17× at
+  50,000. Every database query used by the library is faster. Peak memory at 50,000 stories is down by about 60 %.
+  Exports are about 1.7–2× faster with the same output size. Metadata indexing is about 2.5× faster. Scrolling a grid
+  of covers is about 3× faster.
+* **About the same.** Scrolling list views, verifying a ZIP, and the first paint of the cover grid.
+* **Slower, and why:**
+  * *Import of a 1,000-story archive* (0.9 s → 1.1 s). 2.0.2 checks every file's SHA-256 before importing, which
+    2.0.1 did not do (see the security fix below). From 10,000 stories up, the batched flushing more than pays for
+    this, and import is about 2× faster.
+  * *Opening a story in the reader* (+1–2 ms on about 10 ms). This is inside the noise band for a step this short,
+    and the code it runs is the same apart from the faster parser.
+  * *Reading dashboard at 10,000 stories* (224 → 272 ms in the session run). The dashboard code did not change, the
+    other three sizes are equal or faster, and repeated runs are given below__DASH__
+* **Cover grid memory** is about 12 % higher, because decoded covers stay in their cache, bounded at 96 MB.
 
 ## What changed, and why it is faster
 

@@ -6,8 +6,26 @@ no GPU, and no hardware virtualisation (KVM). Nothing in this report was run on 
 device or a real Dreamcast. Where an emulator or a compatibility layer was used, it is named.
 
 Live fimfiction.net could not be reached from this environment, because Cloudflare challenged every request.
-Every network test therefore runs against `tests/mock_server.py`, a local imitation of Fimfiction's pages and
-HTML export (including adversarial cases).
+The automated network tests therefore run against `tests/mock_server.py`, a local imitation of Fimfiction's pages,
+fimfetch's story page and the HTML export, including adversarial cases.
+
+## Real-world download run
+
+FAG archived 15 real, public stories with its normal downloader (the GUI queue, 2 in parallel, 1 s between
+requests). Every Fimfiction request was refused with HTTP 403 by Cloudflare, and FAG does not try to get around
+the check. FAG then took the story files and metadata from fimfetch.net and the covers from
+`cdn-img.fimfiction.net`. Results:
+
+* 15/15 stories archived and validated, recorded as *fimfetch copy*.
+* 15/15 have a rating, status, genres or characters, likes, views and dates. These came from the new fimfetch
+  metadata fallback; before it, these fields were empty.
+* 14/15 have their real cover. *Hail to the King* (122954) has no cover in its file or on fimfetch.
+* The library was then exported and read back as HTML (Chromium and NetSurf), as a Dreamcast `.cdi` (Flycast), as
+  DOS text (DOSBox) and as a `.fagz` imported by the Android app (Robolectric). Every export verified.
+
+This run found two bugs, both fixed in 2.0.2 (see the CHANGELOG):
+* missing metadata on fimfetch copies;
+* the desktop reader loading the cover from the web instead of the archive.
 
 ## Summary
 
@@ -55,12 +73,14 @@ HTML export (including adversarial cases).
   - Dreamcast CDI build.
   - New: the fast `parse_export` path gives exactly the full-parse result, and the one-pass matcher equals the
     CSS selectors.
+  - New: the fimfetch metadata fallback fills only empty fields, never replaces known ones, and is not used when
+    Fimfiction's page works (`test_fimfetch_metadata_fallback`).
 * **`tests/test_gui.py`** (the real main window, offscreen):
   - Launch and sidebar.
   - Index, then download selected.
   - Library views, search, sort and filters.
   - Folders, automatic collections and favourites.
-  - Reader progress, bookmarks and highlights.
+  - Reader progress, bookmarks and highlights; (new) the reader shows the archived cover, not the remote one.
   - Reading dashboard.
   - Retry failed; settings.
   - Responsive sizes and dark theme.
@@ -144,7 +164,9 @@ Run with Gradle 8.14.3 and JDK 21: `:core:test :app:testReleaseUnitTest :app:ass
   - reader progress and bookmarks;
   - Wi-Fi transfer on localhost;
   - theme persistence;
-  - 6 screenshot generators.
+  - 6 screenshot generators;
+  - `RealLibraryShotTest`, which runs only when given a `.fagz` (`-Dfag.realFagz=FILE`) and is reported as
+    skipped otherwise.
 * **Lint:** 0 errors. **APK:** `aapt2 dump badging` shows `net.fag.reader` 2.0.2 (versionCode 3), min SDK 21, target
   SDK 34. `apksigner verify` passes (debug key).
 
@@ -183,8 +205,10 @@ __BUILDS__
 * `tools/sync_android_assets.py --check`: the Android app bundles the current HTML reader and `theme.js`.
 * The documentation links and screenshot paths in README.md were checked by a script (every relative link and
   image path exists).
-* Screenshots use invented demo data only (`tools/demo_library.py`, `DemoData.java`). Before committing, they were
-  checked for host paths, user names and real accounts.
+* The README screenshots show a real library of 15 public stories, archived by FAG in this session (see below).
+  The others use invented demo data (`tools/demo_library.py`, `DemoData.java`); the list is in
+  [screenshots/README.md](screenshots/README.md). Before committing, every screenshot was checked for host paths,
+  user names and accounts. The exports were made from a neutral home folder, `/home/reader`.
 * The repository was checked for private data: no e-mail addresses, cookies, tokens or local paths in tracked
   files.
 

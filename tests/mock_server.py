@@ -132,6 +132,32 @@ def export(s: dict) -> str:
 """.format(body=body, **s)
 
 
+def fimfetch_page(s: dict) -> str:
+    """Imitates fimfetch.net's /story/<id> markup."""
+    import time as _t
+    def day(ts):
+        t = _t.gmtime(ts)
+        return "%s %dth, %d" % (_t.strftime("%b", t), t.tm_mday, t.tm_year)
+    genres = "".join('<div class="ftag x">%s</div>' % t[1] for t in s["tags"] if t[0] == "tag-genre")
+    chars = "".join('<img class="character" src="/img/c.png" title="%s">' % t[1] for t in s["tags"] if t[0] == "tag-character")
+    chs = "".join('<li><span class="chapter_title">%s</span></li>' % c for c in s["chapters"])
+    return """<!DOCTYPE html><html><head><title>{title} - FiMFetch</title></head><body class="story">
+<section class="fic-cell large"><header>
+<a href="https://cdn-img.fimfiction.net/story/ab12-1500000000-{id}-medium"><img src="/cache/{id}.jpg"></a>
+<div class="details"><h2><a href="https://www.fimfiction.net/story/{id}/x">{title}</a></h2>
+<span class="author"> by <a href="/?q=&amp;a={author}">{author}</a></span></div>
+<div class="desc_short">Short {id}</div><span class="popular"><span class="likes">1,{id} Likes,</span>
+<span class="dislikes">{id} Dislikes,</span><span class="views"> 9,{id} Views</span></span></header>
+<section class="description" id="desc"><p>{desc}</p></section>
+<section><div class="rating"><img class="ficsrc" src="/img/fim.png"><div class="frating">{rt}</div>
+<div class="fstatus">{st}</div>{genres}</div><div class="characters">{chars}</div>
+<div class="ficstats"><span class="words">{words:,} words:</span></div></section>
+<div class="chapterlist"><ol>{chs}</ol></div>
+<footer><div class="published">Published <span>{pub}</span></div><div class="updated">Last Update <span>{upd}</span></div></footer>
+</section></body></html>""".format(rt=s["rating"].title(), st={"hiatus": "On Hiatus"}.get(s["status"], s["status"].title()),
+                                   genres=genres, chars=chars, chs=chs, pub=day(s["published"]), upd=day(s["updated"]), **s)
+
+
 LOGIN_PAGE = """<!DOCTYPE html><html><head><title>Log In - FiMFiction.net</title></head><body>
 <form action="/ajax/login"><input name="username"><input type="password" name="password"></form></body></html>"""
 
@@ -224,7 +250,13 @@ class Handler(BaseHTTPRequestHandler):
             if n not in FOLDER_PAGES:
                 return self._send(404, b"nope")
             return self._send(200, folder_page(n).encode())
-        if u.path == "/download_story.php":
+        m = re.match(r"^/ff/story/(\d+)(?:/.*)?$", u.path)
+        if m:                                   # fimfetch.net story page (served under /ff)
+            sid = int(m.group(1))
+            if sid not in range(101, 112) or sid == 108:
+                return self._send(404, b"<html><body>404</body></html>")
+            return self._send(200, fimfetch_page(story(sid)).encode("utf-8"))
+        if u.path in ("/download_story.php", "/ff/download_story.php"):
             sid = int(q.get("story", ["0"])[0])
             with State.lock:
                 State.fimfetch_hits.append(sid)

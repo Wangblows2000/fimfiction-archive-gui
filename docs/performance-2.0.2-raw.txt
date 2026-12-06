@@ -1,0 +1,485 @@
+# Raw output of the 2.0.2 benchmark session (tools/bench.py). Turned into tables with tools/bench_report.py.
+# OLD = 2.0.1 source tree, NEW = 2.0.2. Paths shortened to <bench>. Session script:
+#   #!/bin/bash
+#   # Full benchmark: v2.0.1 (base-src) and 2.0.2 (repo), same machine, same session, run sequentially.
+#   export QTWEBENGINE_DISABLE_SANDBOX=1 QT_QPA_PLATFORM=offscreen
+#   B=<bench>
+#   NEW=<repo>/tools/bench.py
+#   OLD=$B/base-src/tools/bench_new.py
+#   cd $B
+#   for n in 25000 50000; do
+#     [ -d libf$n ] || python3 $NEW gen $n $B/libf$n --files
+#     [ -d origf$n ] || python3 $OLD gen $n $B/origf$n --files
+#   done
+#   echo "gen done $(date +%T)"
+#   for n in 1000 10000 25000 50000; do
+#     if [ $n -le 10000 ]; then fl=lib$n; fo=orig$n; else fl=libf$n; fo=origf$n; fi
+#     echo "== OLD $n $(date +%T)"; python3 $OLD run $B/orig$n db gui
+#     echo "== OLDF $n"; python3 $OLD run $B/$fo export import reindex
+#     echo "== NEW $n $(date +%T)"; python3 $NEW run $B/lib$n db gui
+#     echo "== NEWF $n"; python3 $NEW run $B/$fl export import reindex
+#   done
+#   echo "== OLD covers"; cp -r $B/libcov $B/libcov_old 2>/dev/null; python3 $OLD run $B/libcov_old covers
+#   echo "== NEW covers"; python3 $NEW run $B/libcov covers
+#   echo "ALL DONE $(date +%T)"
+
+{"generated": 25000, "dir": "<bench>/libf25000"}
+{"generated": 25000, "dir": "<bench>/origf25000"}
+{"generated": 50000, "dir": "<bench>/libf50000"}
+{"generated": 50000, "dir": "<bench>/origf50000"}
+gen done 22:12:21
+== OLD 1000 22:12:21
+{
+ "db": {
+  "db_open": 1.3,
+  "library_all": 31.7,
+  "n": 1000,
+  "library_all_full_rows": 27.0,
+  "search_1term": 22.0,
+  "search_3terms": 19.8,
+  "filter_tag": 5.4,
+  "filter_combo": 1.9,
+  "smart_counts": 2.6,
+  "list_folders": 5.1,
+  "folder_open": 2.3,
+  "filter_choices": 5.7,
+  "get_story_x200": 5.4,
+  "peak_rss_mb": 34.6
+ },
+ "gui": {
+  "imports": 255.6,
+  "window_ready": 557.4,
+  "startup_total": 813.1,
+  "library_page_show": 22.0,
+  "library_reload": 53.9,
+  "scroll_10_pages": 125.8,
+  "search_ui": 48.1,
+  "folder_nav": 19.0,
+  "back_to_all": 47.1,
+  "reading_dashboard": 197.4,
+  "story_open": 9.4,
+  "peak_rss_mb": 357.9
+ }
+}
+== OLDF 1000
+{
+ "export": {
+  "export_zip_html": 1418.8,
+  "size_mb": 9.5,
+  "verify": 196.9,
+  "verify_ok": true,
+  "peak_rss_mb": 34.0
+ },
+ "import": {
+  "export_zip_plain": 668.4,
+  "size_mb": 4.9,
+  "import_into_empty": 889.9,
+  "imported": 1000,
+  "peak_rss_mb": 35.5
+ },
+ "reindex": {
+  "reindex_from_disk": 2368.9,
+  "stories": 1000,
+  "peak_rss_mb": 33.6
+ }
+}
+== NEW 1000 22:12:29
+{
+ "db": {
+  "db_open": 0.7,
+  "library_all": 1.9,
+  "n": 1000,
+  "library_all_full_rows": 12.7,
+  "search_1term": 9.1,
+  "search_3terms": 8.2,
+  "filter_tag": 2.3,
+  "filter_combo": 1.1,
+  "smart_counts": 0.8,
+  "list_folders": 1.1,
+  "folder_open": 1.0,
+  "filter_choices": 6.4,
+  "get_story_x200": 3.1,
+  "peak_rss_mb": 26.7
+ },
+ "gui": {
+  "imports": 241.6,
+  "window_ready": 373.6,
+  "startup_total": 615.2,
+  "library_page_show": 17.5,
+  "library_reload": 19.5,
+  "scroll_10_pages": 103.9,
+  "search_ui": 23.2,
+  "folder_nav": 12.8,
+  "back_to_all": 13.9,
+  "reading_dashboard": 148.3,
+  "story_open": 10.7,
+  "peak_rss_mb": 347.9
+ }
+}
+== NEWF 1000
+{
+ "export": {
+  "export_zip_html": 673.3,
+  "size_mb": 9.5,
+  "verify": 180.7,
+  "verify_ok": true,
+  "peak_rss_mb": 39.2
+ },
+ "import": {
+  "export_zip_plain": 396.9,
+  "size_mb": 4.9,
+  "import_into_empty": 1132.1,
+  "imported": 1000,
+  "peak_rss_mb": 38.1
+ },
+ "reindex": {
+  "reindex_from_disk": 997.2,
+  "stories": 1000,
+  "peak_rss_mb": 32.2
+ }
+}
+== OLD 10000 22:12:35
+{
+ "db": {
+  "db_open": 1.6,
+  "library_all": 269.9,
+  "n": 10000,
+  "library_all_full_rows": 294.5,
+  "search_1term": 272.3,
+  "search_3terms": 307.0,
+  "filter_tag": 68.8,
+  "filter_combo": 20.8,
+  "smart_counts": 28.6,
+  "list_folders": 63.8,
+  "folder_open": 26.1,
+  "filter_choices": 67.7,
+  "get_story_x200": 6.7,
+  "peak_rss_mb": 139.5
+ },
+ "gui": {
+  "imports": 267.7,
+  "window_ready": 2481.4,
+  "startup_total": 2749.1,
+  "library_page_show": 32.3,
+  "library_reload": 363.8,
+  "scroll_10_pages": 104.6,
+  "search_ui": 753.7,
+  "folder_nav": 106.3,
+  "back_to_all": 442.7,
+  "reading_dashboard": 223.5,
+  "story_open": 10.0,
+  "peak_rss_mb": 425.7
+ }
+}
+== OLDF 10000
+{
+ "export": {
+  "export_zip_html": 12810.3,
+  "size_mb": 94.8,
+  "verify": 1694.8,
+  "verify_ok": true,
+  "peak_rss_mb": 135.0
+ },
+ "import": {
+  "export_zip_plain": 6457.8,
+  "size_mb": 49.0,
+  "import_into_empty": 9719.4,
+  "imported": 10000,
+  "peak_rss_mb": 135.3
+ },
+ "reindex": {
+  "reindex_from_disk": 24424.4,
+  "stories": 10000,
+  "peak_rss_mb": 37.2
+ }
+}
+== NEW 10000 22:13:40
+{
+ "db": {
+  "db_open": 0.7,
+  "library_all": 11.9,
+  "n": 10000,
+  "library_all_full_rows": 133.1,
+  "search_1term": 134.4,
+  "search_3terms": 117.6,
+  "filter_tag": 28.2,
+  "filter_combo": 10.1,
+  "smart_counts": 7.9,
+  "list_folders": 23.2,
+  "folder_open": 10.2,
+  "filter_choices": 54.7,
+  "get_story_x200": 3.0,
+  "peak_rss_mb": 67.4
+ },
+ "gui": {
+  "imports": 289.6,
+  "window_ready": 521.7,
+  "startup_total": 811.3,
+  "library_page_show": 30.7,
+  "library_reload": 43.1,
+  "scroll_10_pages": 96.3,
+  "search_ui": 54.0,
+  "folder_nav": 24.3,
+  "back_to_all": 48.6,
+  "reading_dashboard": 272.3,
+  "story_open": 11.7,
+  "peak_rss_mb": 355.6
+ }
+}
+== NEWF 10000
+{
+ "export": {
+  "export_zip_html": 6609.1,
+  "size_mb": 95.0,
+  "verify": 1806.0,
+  "verify_ok": true,
+  "peak_rss_mb": 147.6
+ },
+ "import": {
+  "export_zip_plain": 3898.9,
+  "size_mb": 48.8,
+  "import_into_empty": 4412.1,
+  "imported": 10000,
+  "peak_rss_mb": 147.6
+ },
+ "reindex": {
+  "reindex_from_disk": 9886.9,
+  "stories": 10000,
+  "peak_rss_mb": 35.8
+ }
+}
+== OLD 25000 22:14:11
+{
+ "db": {
+  "db_open": 1.4,
+  "library_all": 767.9,
+  "n": 25000,
+  "library_all_full_rows": 902.7,
+  "search_1term": 840.2,
+  "search_3terms": 727.8,
+  "filter_tag": 218.5,
+  "filter_combo": 49.8,
+  "smart_counts": 72.8,
+  "list_folders": 160.4,
+  "folder_open": 95.2,
+  "filter_choices": 158.3,
+  "get_story_x200": 5.8,
+  "peak_rss_mb": 314.2
+ },
+ "gui": {
+  "imports": 253.9,
+  "window_ready": 4841.9,
+  "startup_total": 5095.8,
+  "library_page_show": 48.3,
+  "library_reload": 1012.7,
+  "scroll_10_pages": 102.8,
+  "search_ui": 1768.1,
+  "folder_nav": 270.0,
+  "back_to_all": 1217.6,
+  "reading_dashboard": 239.1,
+  "peak_rss_mb": 602.8
+ }
+}
+== OLDF 25000
+{
+ "export": {
+  "export_zip_html": 30372.8,
+  "size_mb": 237.4,
+  "verify": 4571.0,
+  "verify_ok": true,
+  "peak_rss_mb": 308.1
+ },
+ "import": {
+  "export_zip_plain": 16600.1,
+  "size_mb": 122.8,
+  "import_into_empty": 24433.0,
+  "imported": 25000,
+  "peak_rss_mb": 308.0
+ },
+ "reindex": {
+  "reindex_from_disk": 61403.7,
+  "stories": 25000,
+  "peak_rss_mb": 39.8
+ }
+}
+== NEW 25000 22:16:52
+{
+ "db": {
+  "db_open": 0.7,
+  "library_all": 31.2,
+  "n": 25000,
+  "library_all_full_rows": 390.8,
+  "search_1term": 325.0,
+  "search_3terms": 289.1,
+  "filter_tag": 71.7,
+  "filter_combo": 34.2,
+  "smart_counts": 26.1,
+  "list_folders": 60.6,
+  "folder_open": 27.8,
+  "filter_choices": 127.3,
+  "get_story_x200": 3.0,
+  "peak_rss_mb": 134.5
+ },
+ "gui": {
+  "imports": 257.3,
+  "window_ready": 748.6,
+  "startup_total": 1005.9,
+  "library_page_show": 72.5,
+  "library_reload": 89.1,
+  "scroll_10_pages": 113.0,
+  "search_ui": 101.8,
+  "folder_nav": 29.0,
+  "back_to_all": 125.4,
+  "reading_dashboard": 243.6,
+  "peak_rss_mb": 338.3
+ }
+}
+== NEWF 25000
+{
+ "export": {
+  "export_zip_html": 16338.0,
+  "size_mb": 238.0,
+  "verify": 4491.3,
+  "verify_ok": true,
+  "peak_rss_mb": 311.6
+ },
+ "import": {
+  "export_zip_plain": 9530.3,
+  "size_mb": 122.3,
+  "import_into_empty": 13213.2,
+  "imported": 25000,
+  "peak_rss_mb": 311.3
+ },
+ "reindex": {
+  "reindex_from_disk": 24844.8,
+  "stories": 25000,
+  "peak_rss_mb": 38.8
+ }
+}
+== OLD 50000 22:18:10
+{
+ "db": {
+  "db_open": 1.2,
+  "library_all": 1770.5,
+  "n": 50000,
+  "library_all_full_rows": 1907.1,
+  "search_1term": 1780.8,
+  "search_3terms": 1887.4,
+  "filter_tag": 362.1,
+  "filter_combo": 108.6,
+  "smart_counts": 169.3,
+  "list_folders": 390.0,
+  "folder_open": 149.8,
+  "filter_choices": 349.0,
+  "get_story_x200": 6.5,
+  "peak_rss_mb": 605.5
+ },
+ "gui": {
+  "imports": 268.7,
+  "window_ready": 10230.9,
+  "startup_total": 10499.6,
+  "library_page_show": 94.0,
+  "library_reload": 2436.5,
+  "scroll_10_pages": 118.1,
+  "search_ui": 4304.6,
+  "folder_nav": 518.5,
+  "back_to_all": 2636.9,
+  "reading_dashboard": 303.9,
+  "peak_rss_mb": 891.6
+ }
+}
+== OLDF 50000
+{
+ "export": {
+  "export_zip_html": 61871.8,
+  "size_mb": 474.4,
+  "verify": 8570.3,
+  "verify_ok": true,
+  "peak_rss_mb": 587.8
+ },
+ "import": {
+  "export_zip_plain": 32810.4,
+  "size_mb": 245.5,
+  "import_into_empty": 55872.0,
+  "imported": 50000,
+  "peak_rss_mb": 587.9
+ },
+ "reindex": {
+  "reindex_from_disk": 124313.5,
+  "stories": 50000,
+  "peak_rss_mb": 45.0
+ }
+}
+== NEW 50000 22:23:43
+{
+ "db": {
+  "db_open": 0.8,
+  "library_all": 73.3,
+  "n": 50000,
+  "library_all_full_rows": 827.7,
+  "search_1term": 670.8,
+  "search_3terms": 701.1,
+  "filter_tag": 157.0,
+  "filter_combo": 58.1,
+  "smart_counts": 48.4,
+  "list_folders": 136.3,
+  "folder_open": 64.5,
+  "filter_choices": 310.8,
+  "get_story_x200": 3.7,
+  "peak_rss_mb": 246.4
+ },
+ "gui": {
+  "imports": 234.8,
+  "window_ready": 899.2,
+  "startup_total": 1134.0,
+  "library_page_show": 83.8,
+  "library_reload": 163.0,
+  "scroll_10_pages": 108.2,
+  "search_ui": 353.7,
+  "folder_nav": 40.7,
+  "back_to_all": 252.7,
+  "reading_dashboard": 253.2,
+  "peak_rss_mb": 337.1
+ }
+}
+== NEWF 50000
+{
+ "export": {
+  "export_zip_html": 35606.2,
+  "size_mb": 475.5,
+  "verify": 9044.2,
+  "verify_ok": true,
+  "peak_rss_mb": 597.2
+ },
+ "import": {
+  "export_zip_plain": 19647.8,
+  "size_mb": 244.5,
+  "import_into_empty": 27143.8,
+  "imported": 50000,
+  "peak_rss_mb": 597.2
+ },
+ "reindex": {
+  "reindex_from_disk": 51463.3,
+  "stories": 50000,
+  "peak_rss_mb": 44.3
+ }
+}
+== OLD covers
+{
+ "covers": {
+  "grid_first_paint": 27.2,
+  "grid_scroll_10_screens": 1124.0,
+  "covers_settled_after_scroll": 13.1,
+  "peak_rss_mb": 371.2
+ }
+}
+== NEW covers
+{
+ "covers": {
+  "grid_first_paint": 25.9,
+  "grid_scroll_10_screens": 391.8,
+  "covers_settled_after_scroll": 12.0,
+  "peak_rss_mb": 415.6
+ }
+}
+ALL DONE 22:26:30

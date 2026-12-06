@@ -238,6 +238,12 @@ def test_reader_progress_bookmarks_highlights(gui):
     _pump(app, 1.0)
     assert win.stack.currentIndex() == win.PAGE_READER
     _shot(win, "07_reader")
+    # the export's cover <img> points at the website; the reader shows the archived cover instead
+    if ctx.db.get_story(103).get("cover_path"):
+        src = {}
+        win.reader.backend.run("document.querySelector('img.cover').src", lambda v: src.update(v=v))
+        _wait(app, lambda: src, 5, "cover src")
+        assert src["v"].startswith("file:") and src["v"].endswith(ctx.db.get_story(103)["cover_path"].rsplit("/", 1)[1])
     win.reader.goto(2)
     _wait(app, lambda: win.reader.state.get("chapter") == 2, 10, "chapter 2")
     win.reader.backend.page_step(1)

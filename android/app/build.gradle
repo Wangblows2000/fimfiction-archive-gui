@@ -27,6 +27,8 @@ android {
             all {
                 systemProperty 'fag.repo', rootProject.projectDir.parentFile.absolutePath
                 systemProperty 'fag.shots', new File(rootProject.projectDir.parentFile, 'docs/screenshots/android').absolutePath
+                systemProperty 'fag.realFagz', System.getProperty('fag.realFagz', '')
+                systemProperty 'fag.realStory', System.getProperty('fag.realStory', '')
                 maxHeapSize = '2g'
                 // Robolectric's native BitmapFactory reads FileDescriptor.fd reflectively.
                 jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'

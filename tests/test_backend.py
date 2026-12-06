@@ -330,6 +330,43 @@ def test_fimfetch_fallback(env):
     assert not [f for _, _, fs in os.walk(root) for f in fs if f.endswith(".part")]
 
 
+def test_fimfetch_metadata_fallback(env):
+    """When Fimfiction's story page fails, empty fields are filled from fimfetch's story page
+    (rating, status, genres, characters, dates, cover); nothing already known is replaced."""
+    from app.downloader.engine import StoryDownloader
+    from app.metadata import parser
+    env["settings"].data["fallback_fimfetch"] = True
+    env["settings"].data["fimfetch_url"] = env["base"] + "/ff"
+    html = mock_server.fimfetch_page(mock_server.story(109))
+    meta = parser.parse_fimfetch_story_page(html, env["base"] + "/ff/story/109")
+    assert meta["rating"] == "Teen" and meta["status"] == "Incomplete" and meta["words"] == 109234
+    assert meta["cover_url"] == "https://cdn-img.fimfiction.net/story/ab12-1500000000-109-large"
+    assert meta["published"] == time.strftime("%Y-%m-%d", time.gmtime(1500000000 + 109 * 86400))
+    assert meta["genres"] == ["Drama", "Human", "Comedy"] and meta["tags"] == meta["genres"]
+    other = parser.parse_fimfetch_story_page(mock_server.fimfetch_page(mock_server.story(101)), "")
+    assert other["characters"] == ["Rainbow Dash"] and other["status"] == "On Hiatus"
+    assert parser.parse_fimfetch_story_page(mock_server.fimfetch_page(mock_server.story(102)), "")["status"] == "Complete"
+    dl = StoryDownloader(env["db"], env["client"], env["settings"])
+    env["db"].upsert_story(109, {"title": "Known title"})
+    # 109's Fimfiction story page is a 404, so its metadata comes from fimfetch
+    dl._fetch_cover = lambda *a, **k: ""
+    dl.download(109)
+    st = env["db"].get_story(109)
+    assert st["dl_state"] == "done" and st["source"] == "fimfetch"
+    assert st["title"] == "Known title"                   # not replaced
+    assert st["rating"] == "Teen" and st["status"] == "Incomplete" and st["likes"] == 1109
+    assert st["genres"] == ["Drama", "Human", "Comedy"] and st["published"].startswith(meta["published"])
+    # the archived file's own cover image wins; fimfetch's CDN cover is used when nothing else is known
+    env["db"].upsert_story(110, {"title": "Story 110"})
+    got = dl.fimfetch_metadata(110)
+    assert got["cover_url"].endswith("-110-large") and got["title"] == "Test Story 110 — Ünïcode"
+    assert dl.fimfetch_metadata(110) == {}                # second time: nothing left to fill
+    # a readable Fimfiction page means fimfetch's story page is never asked for
+    mock_server.State.requests.clear()
+    dl.download(101, force=True)
+    assert not [r for r in mock_server.State.requests if r.startswith("/ff/story/")]
+
+
 def test_fimfetch_truncated_copy_rejected(env):
     from app.downloader.engine import StoryDownloader
     from app.downloader.http import FetchError
