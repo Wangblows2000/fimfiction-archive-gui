@@ -556,3 +556,22 @@ def test_disc_split_and_verify(env, tmp_path):
     for r in res:
         ids += disc.verify_iso(r["path"])["manifest"]["story_ids"]
     assert sorted(ids) == sorted(sel["story_ids"])          # every story exactly once, never split
+
+
+def test_export_formats(env, tmp_path):
+    import zipfile
+    from app.export import archive, runner
+    mgr, db, s = env["mgr"], env["db"], env["settings"]
+    mgr.start()
+    for sid in (101, 103):
+        mgr.enqueue(sid)
+    wait_idle(mgr)
+    sel = archive.select(db, "stories", [101, 103])
+    for kind in ("zip", "portable_html", "epub", "html_files", "structured", "android"):
+        ext = {"zip": ".zip", "android": ".fagz"}.get(kind, "")
+        r = runner.run(db, s, kind, sel, str(tmp_path / (kind + ext)))
+        assert r["verified"] and r["stories"] == 2, kind
+    ep = [f for f in os.listdir(tmp_path / "epub") if f.endswith(".epub")]
+    with zipfile.ZipFile(tmp_path / "epub" / [e for e in ep if "(103)" in e][0]) as z:
+        assert z.namelist()[0] == "mimetype" and z.read("mimetype") == b"application/epub+zip"
+        assert sum(1 for n in z.namelist() if n.startswith("OEBPS/ch")) == 4      # story 103 has 4 chapters

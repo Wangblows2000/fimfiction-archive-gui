@@ -374,3 +374,20 @@ def test_group_pages(gui):
     assert lib.center.currentIndex() == 0 and lib.folder_header.isVisible()
     assert {s["id"] for s in lib.model.stories} == {101, 102, 111}
     _shot(win, "15_group_folder")
+
+
+def test_export_page(gui, tmp_path):
+    app, win, ctx = gui["app"], gui["win"], gui["ctx"]
+    win.go(3)
+    _pump(app, 0.5)
+    ep = win.export
+    assert win.stack.currentIndex() == win.PAGE_EXPORT
+    ep.scope.setCurrentIndex(ep.scope.findData("group"))
+    ep.kind.setCurrentIndex(ep.kind.findData("zip"))
+    ep.dest.setText(str(tmp_path / "out.zip"))
+    _pump(app, 0.3)
+    assert "stories" in ep.summary.text()
+    _shot(win, "16_export")
+    ep.start()
+    _wait(app, lambda: ep.go.isEnabled() and ep.last_result, 60, "export")
+    assert ep.last_result.get("verified"), ep.last_result

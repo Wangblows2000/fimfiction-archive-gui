@@ -45,7 +45,7 @@ class Sidebar(QtWidgets.QFrame):
         group = QtWidgets.QButtonGroup(self)
         group.setExclusive(True)
         self.group = group
-        for i, (icon_name, label) in enumerate((("download", "Downloader"), ("library", "Library"), ("reading", "Reading"))):
+        for i, (icon_name, label) in enumerate((("download", "Downloader"), ("library", "Library"), ("reading", "Reading"), ("export", "Export"))):
             b = QtWidgets.QToolButton()
             b.setIcon(theme.icon(icon_name))
             b.setIconSize(QSize(22, 22))
@@ -114,7 +114,7 @@ class Sidebar(QtWidgets.QFrame):
 
     def refresh_icons(self):
         self.toggle.setIcon(theme.icon("menu"))
-        for b, n in zip(self.buttons, ("download", "library", "reading")):
+        for b, n in zip(self.buttons, ("download", "library", "reading", "export")):
             b.setIcon(theme.icon(n))
 
 
@@ -223,7 +223,7 @@ class AppContext:
 
 
 class MainWindow(QtWidgets.QMainWindow):
-    PAGE_DOWNLOADER, PAGE_LIBRARY, PAGE_READING, PAGE_READER = range(4)
+    PAGE_DOWNLOADER, PAGE_LIBRARY, PAGE_READING, PAGE_EXPORT, PAGE_READER = range(5)
 
     def __init__(self, ctx: AppContext):
         super().__init__()
@@ -251,8 +251,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.downloader = DownloaderPage(ctx)
         self.library = LibraryPage(ctx)
         self.reading = ReadingPage(ctx)
+        from .export_page import ExportPage
+        self.export = ExportPage(ctx)
         self.reader = ReaderView(ctx)
-        for w in (self.downloader, self.library, self.reading, self.reader):
+        for w in (self.downloader, self.library, self.reading, self.export, self.reader):
             self.stack.addWidget(w)
         self.statusBar().setSizeGripEnabled(True)
         self.top.queue.connect(lambda: self.downloader.set_queue_filter("all"))
@@ -309,6 +311,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sidebar.set_current(i)
         if i == self.PAGE_READING:
             self.reading.reload()
+        elif i == self.PAGE_EXPORT:
+            self.export.refresh()
         elif i == self.PAGE_DOWNLOADER:
             self.downloader.refresh_stats()
 
