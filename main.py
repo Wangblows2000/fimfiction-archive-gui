@@ -132,6 +132,12 @@ def selftest() -> int:
         out["export_zip"] = archive.verify(os.path.join(d, "a.fagz"))["ok"]
         r = disc.build(db, st, sel, os.path.join(d, "iso"), disc.CAPACITIES["CD-R (700 MB)"], readers=["html"])
         out["export_iso"] = all(x["verified"] for x in r)
+        from app.export import dreamcast
+        if dreamcast.available()["ok"]:
+            c = dreamcast.build(db, st, sel, os.path.join(d, "t.cdi"))
+            out["export_cdi"] = bool(c["verified"]) and c["stories"] == 1
+        else:
+            out["export_cdi"] = "unavailable: " + dreamcast.available()["why"]
     except Exception as e:
         out["export_zip"] = out["export_iso"] = "error: %s" % e
     finally:
@@ -151,7 +157,7 @@ def selftest() -> int:
     print(json.dumps(out))
     with open(report, "w") as f:
         json.dump(out, f)
-    return 0 if all(v is True for k, v in out.items() if k in ("db", "validate", "certifi", "assets", "export_zip", "export_iso")) else 1
+    return 0 if all(v is True for k, v in out.items() if k in ("db", "validate", "certifi", "assets", "export_zip", "export_iso", "export_cdi")) else 1
 
 
 if __name__ == "__main__":

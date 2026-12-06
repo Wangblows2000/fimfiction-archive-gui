@@ -246,3 +246,9 @@ The Python code was reviewed for moving parts into C/C++. The hot paths are SQLi
 * The Android APK was built and its archive code tested on the JVM; its screens were **not** run on a device or emulator (no hardware virtualisation available).
 * Windows builds were produced and smoke-tested under Wine, not on real Windows.
 * EPUB export does not embed remote images inside chapters; it keeps their alt text.
+
+## 20. EXPERIMENTAL — Sega Dreamcast export (v2.0.1)
+*Export → Format → "EXPERIMENTAL — SEGA DREAMCAST (bootable .cdi)"* builds a self-booting `.cdi` containing the FAG Reader for Dreamcast (KallistiOS, C) and the selected content: the whole archive, selected stories, a group, a folder or sub-folder, or an author. Before exporting, the page shows the estimated size against the about 650 MB that fits on a self-boot CD. The disc tool is bundled for Windows and Linux. Controller reference, disc layout, build steps, Flycast testing and limitations: see `dreamcast/README.md`. The reader has been tested in Flycast only, not on real hardware.
+
+## 21. DOS reader fix (v2.0.1)
+`READ.BAT` now uses its own `PAGER.COM` (668 bytes, `app/export/dos/pager.asm`) instead of `MORE`, which DOSBox does not provide. Keys: Space/PgDn next, B/PgUp back, Home first, Q quit. Tested in DOSBox 0.74.

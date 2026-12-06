@@ -20,6 +20,7 @@ FORMATS = {
     "structured": "Structured archive (folder: stories, metadata, images, folders)",
     "android": "Android archive (.fagz)",
     "disc": "Disc-ready ISO images",
+    "dreamcast": "EXPERIMENTAL \u2014 SEGA DREAMCAST (bootable .cdi)",
 }
 DEFAULT_READERS = {"zip": ["html", "static"], "portable_html": ["html", "static"], "structured": [],
                    "android": [], "disc": ["html", "static"]}
@@ -51,6 +52,13 @@ def run(db, settings, kind: str, sel: Dict[str, Any], dest: str, readers=None, c
         ver = archive.verify(dest)
         return {"kind": kind, "path": dest, "stories": len(man["story_ids"]), "verified": ver["ok"], "bad": ver["bad"],
                 "size": sum(f["size"] for f in man["files"]), "seconds": time.time() - t0}
+    if kind == "dreamcast":
+        from . import dreamcast
+        if not dest.lower().endswith(".cdi"):
+            dest += ".cdi"
+        r = dreamcast.build(db, settings, sel, dest, progress=progress, cancel=cancel)
+        return {"kind": kind, "path": dest, "stories": r["stories"], "verified": r["verified"], "bad": [],
+                "size": r["size"], "seconds": time.time() - t0}
     if kind == "disc":
         res = disc.build(db, settings, sel, dest, capacity, readers=readers, label=label, progress=progress, cancel=cancel)
         return {"kind": kind, "path": dest, "volumes": res, "stories": sum(r["stories"] for r in res),

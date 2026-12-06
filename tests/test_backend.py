@@ -575,3 +575,32 @@ def test_export_formats(env, tmp_path):
     with zipfile.ZipFile(tmp_path / "epub" / [e for e in ep if "(103)" in e][0]) as z:
         assert z.namelist()[0] == "mimetype" and z.read("mimetype") == b"application/epub+zip"
         assert sum(1 for n in z.namelist() if n.startswith("OEBPS/ch")) == 4      # story 103 has 4 chapters
+
+
+def test_dreamcast_cdi(env, tmp_path):
+    from app.export import archive, dreamcast
+    if not dreamcast.available()["ok"]:
+        pytest.skip("Dreamcast toolchain output not bundled: " + dreamcast.available()["why"])
+    if not os.environ.get("DISPLAY"):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from app.qt import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["t"])
+    mgr, db, s = env["mgr"], env["db"], env["settings"]
+    mgr.start()
+    mgr.start_group(env["base"] + "/group/1/test-group").join(60)
+    wait_idle(mgr)
+    sel = archive.select(db, "group", [1])
+    work = str(tmp_path / "dc")
+    r = dreamcast.build(db, s, sel, str(tmp_path / "x.cdi"), keep_dir=work)
+    assert r["verified"] and r["stories"] == len(sel["story_ids"]) and r["size"] < 20_000_000
+    lib = open(os.path.join(work, "FAG", "LIBRARY.TXT"), encoding="utf-8").read().splitlines()
+    assert len(lib) == r["stories"] and all(len(l.split("\t")) == 9 for l in lib)
+    idx = open(os.path.join(work, "FAG", "S", "00003.IDX"), encoding="utf-8").read().splitlines()
+    txt = open(os.path.join(work, "FAG", "S", "00003.TXT"), "rb").read()
+    for line in idx:                       # every chapter offset points at a chapter marker
+        off = int(line.split("\t")[0])
+        assert txt[off:off + 1] == b"C"
+    folders = open(os.path.join(work, "FAG", "FOLDERS.TXT"), encoding="utf-8").read()
+    assert "Test Group" in folders and "\t-1\t" in folders
+    with open(str(tmp_path / "x.cdi"), "rb") as f:
+        assert b"1ST_READ.BIN" in f.read()       # boot executable present in the image

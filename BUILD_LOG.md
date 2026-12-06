@@ -22,3 +22,8 @@
 | 2026-12-06 | Android: gradle assembleRelease (SDK 34, AGP 8.5.2) | APK 31 KB built; Library.java JVM test: import, re-import detected, 7 stories, nested folders, groups OK. UI not run (no KVM/emulator) |
 | 2026-12-06 | Synthetic 25,000-story DB | full list 0.65 s, search 0.035 s, tag+rating 0.08 s, folder sort 0.23 s |
 | 2026-12-06 | FAG.exe / FAG_Legacy.exe (Wine), FAG-linux-x86_64, FAG-x86_64.AppImage | all: --selftest pass incl. ZIP + ISO export verify; group smoke: 10 archived, 4 group folders, 1 nested |
+| 2026-12-06 | KallistiOS toolchain (GCC 15.2 sh-elf, kos-chain stable) + KOS + fagread.elf | built, no warnings |
+| 2026-12-06 | Dreamcast CDI (10 stories, 3.1 MB) in Flycast libretro core / RetroArch 1.18 (Xvfb, scripted input) | boots; library, covers, select, open, page, chapter next, chapter list, bookmark, options, large text, collections (nested), search keyboard, VMU progress after reboot: all OK. Fixed: unsorted font table (em dash box), empty last page, clipped hints |
+| 2026-12-06 | Dreamcast CDI stress: 1,500 stories (71 MB) in Flycast | 215 library pages, sort by author, search, folder filter, story open: no crash; CJK chars shown as boxes |
+| 2026-12-06 | mkdcdisc Windows cross-build (MinGW, static) run under Wine | CDI boots and reads in Flycast |
+| 2026-12-06 | DOS PAGER.COM in DOSBox 0.74 | READ 0002 → page 1, next, next, back, quit OK |

@@ -6,7 +6,8 @@
            covers, reading progress + bookmarks (browser localStorage).
   static   legacy/  - plain HTML 3.2-style pages, no JavaScript or CSS needed. Windows 9x (IE4+/Netscape),
            old Linux, text browsers (Lynx, Links, DOS Arachne).
-  dos      DOS/  - 8.3 file names, plain-text stories (CP437), INDEX.TXT and READ.BAT for MS-DOS / FreeDOS.
+  dos      DOS/  - 8.3 file names, plain-text stories (CP437), INDEX.TXT, READ.BAT and PAGER.COM (own pager,
+           works in MS-DOS, FreeDOS and DOSBox, which has no MORE).
   android  android/FAG-Reader.apk  - the Android reader app (imports this archive).
 None of the readers download, log in or index anything.
 """
@@ -118,8 +119,10 @@ def _dos_reader(sink, data):
         title = (s.get("title") or "").encode("cp437", "replace").decode("cp437")
         lines.append("%04d  %-50.50s %s" % (n, title, (s.get("author") or "")[:20]))
     sink.add_bytes("\r\n".join(lines).encode("cp437", "replace"), "DOS/INDEX.TXT")
-    bat = ("@ECHO OFF\r\nIF \"%1\"==\"\" GOTO IDX\r\nIF NOT EXIST S%1.TXT GOTO IDX\r\nMORE < S%1.TXT\r\nGOTO END\r\n"
-           ":IDX\r\nMORE < INDEX.TXT\r\n:END\r\n")
+    # own pager: DOSBox and some DOS versions have no MORE command
+    sink.add_file(paths.asset("dos", "PAGER.COM"), "DOS/PAGER.COM")
+    bat = ("@ECHO OFF\r\nIF \"%1\"==\"\" GOTO IDX\r\nIF NOT EXIST S%1.TXT GOTO IDX\r\nPAGER S%1.TXT\r\nGOTO END\r\n"
+           ":IDX\r\nPAGER INDEX.TXT\r\nECHO Type READ followed by a story number, e.g. READ 0001\r\n:END\r\n")
     sink.add_bytes(bat.encode("ascii"), "DOS/READ.BAT")
 
 

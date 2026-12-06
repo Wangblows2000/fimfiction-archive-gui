@@ -236,6 +236,19 @@ class ExportPage(QtWidgets.QWidget):
         free = self._free(self.dest.text())
         msg = "<b>%d stories</b> selected · estimated size <b>%s</b> · free space at destination %s" % (
             len(sel["story_ids"]), theme.human_bytes(est), theme.human_bytes(free) if free >= 0 else "unknown")
+        if self.kind.currentData() == "dreamcast":
+            from ..export import dreamcast
+            av = dreamcast.available()
+            est = dreamcast.estimate(self.ctx.db, self.ctx.settings, sel)
+            msg = ("<b>EXPERIMENTAL \u2014 SEGA DREAMCAST.</b> %d stories \u00b7 estimated %s of %d MB on a self-boot CD-R"
+                   % (len(sel["story_ids"]), theme.human_bytes(est), dreamcast.CD_CAPACITY // 1000000))
+            if est > dreamcast.CD_CAPACITY:
+                msg += " \u00b7 <span style='color:%s'>too large for one disc - select fewer stories</span>" % theme.colors()["danger"]
+            if not av["ok"]:
+                msg += " \u00b7 <span style='color:%s'>unavailable: %s</span>" % (theme.colors()["danger"], av["why"])
+            msg += "<br>Creates a bootable .cdi for Flycast or a burned CD-R (untested on real hardware)."
+            self.summary.setText(msg)
+            return
         if self.kind.currentData() == "disc" and sel["story_ids"]:
             try:
                 vols = disc.plan(self.ctx.db, self.ctx.settings, sel, self.capacity(), readers)
@@ -265,6 +278,8 @@ class ExportPage(QtWidgets.QWidget):
             return
         k = self.kind.currentData()
         dest = self.dest.text().strip()
+        if k == "dreamcast" and not dest.lower().endswith(".cdi"):
+            dest += ".cdi"
         if k in ("zip", "android") and not dest.lower().endswith((".zip", ".fagz")):
             dest += ".fagz" if k == "android" else ".zip"
         readers = [n for n, cb in self.reader_boxes.items() if cb.isChecked()] if runner.DEFAULT_READERS.get(k) is not None else None
