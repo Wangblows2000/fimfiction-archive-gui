@@ -17,7 +17,7 @@ a = Analysis(
     binaries=[],
     datas=[(os.path.join(ROOT, "assets"), "assets")],
     hiddenimports=["PySide2.QtSvg", "PySide2.QtNetwork", "PySide2.QtWebEngineCore", "PySide2.QtWebEngineWidgets",
-                   "certifi", "bs4"],
+                   "certifi", "bs4", "pycdlib"],
     hookspath=[], runtime_hooks=[], excludes=EXCLUDES, noarchive=False,
 )
 pyz = PYZ(a.pure)

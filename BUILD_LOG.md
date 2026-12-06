@@ -17,3 +17,8 @@
 | 2026-11-30 | Linux builds (PyInstaller 6, Py 3.13, PySide6; AppImage via appimagetool): --selftest + smoke vs mock under Xvfb | both pass: 10 archived, 10 covers |
 | 2026-11-30 | v1.3.0 group archiving + rename to FAG: 15 backend + 9 GUI tests | 24 passed (group index across folder-list pagination, icon/banner/folder-image caching, dedup with memberships, re-index) |
 | 2026-11-30 | v1.3.0 builds: FAG.exe, FAG_Legacy.exe (Wine), FAG-linux-x86_64, FAG-x86_64.AppImage | all built; AppImage --selftest pass |
+| 2026-12-06 | v2.0.0 pytest (21 backend + 10 GUI) | 31 passed: canonical group id, similar-group rejection, nested sub-folders, folder URL keeps group, blacklist + override, author paging/filter, archive export/verify/tamper/import, disc split + ISO verify, all export formats, EPUB structure, Export page |
+| 2026-12-06 | HTML reader in Chromium (Playwright) | index lists 7, search works, read.html bar, progress saved to localStorage, legacy table 8 rows |
+| 2026-12-06 | Android: gradle assembleRelease (SDK 34, AGP 8.5.2) | APK 31 KB built; Library.java JVM test: import, re-import detected, 7 stories, nested folders, groups OK. UI not run (no KVM/emulator) |
+| 2026-12-06 | Synthetic 25,000-story DB | full list 0.65 s, search 0.035 s, tag+rating 0.08 s, folder sort 0.23 s |
+| 2026-12-06 | FAG.exe / FAG_Legacy.exe (Wine), FAG-linux-x86_64, FAG-x86_64.AppImage | all: --selftest pass incl. ZIP + ISO export verify; group smoke: 10 archived, 4 group folders, 1 nested |
