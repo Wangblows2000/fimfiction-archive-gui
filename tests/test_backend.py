@@ -491,3 +491,68 @@ def test_author_archiving(env):
     wait_idle(mgr)
     assert len([x for x in db.list_folders() if x["kind"] == "author"]) == 1
     assert len([r for r in mock_server.State.requests if r.startswith("/story/download/102/")]) == 1
+
+
+def test_archive_export_verify_import(env, tmp_path):
+    import zipfile
+    from app.export import archive
+    from app.database.db import Database
+    mgr, db, s = env["mgr"], env["db"], env["settings"]
+    mgr.start()
+    mgr.start_group(env["base"] + "/group/1/test-group", download=True).join(60)
+    wait_idle(mgr)
+    db.save_progress(102, 1, "c2", 0.5, 40.0)
+    db.add_bookmark(102, "bookmark", 1, 0.5, "here")
+    sel = archive.select(db, "group", [1])
+    assert set(sel["story_ids"]) >= {101, 102, 103} and archive.estimate(db, s, sel) > 0
+    out_zip = str(tmp_path / "x.fagz")
+    man = archive.write_archive(db, s, sel, out_zip, as_zip=True, readers=["html", "static", "dos"])
+    v = archive.verify(out_zip)
+    assert v["ok"] and v["checked"] == len(man["files"])
+    with zipfile.ZipFile(out_zip) as z:
+        names = set(z.namelist())
+        assert "index.html" in names and "legacy/index.html" in names and "DOS/READ.BAT" in names
+        st = db.get_story(101)
+        orig = open(os.path.join(s.stories_dir(), st["html_path"]), "rb").read()
+        assert z.read("stories/" + st["html_path"]) == orig            # original untouched
+        assert any(n.endswith("/read.html") for n in names)
+        lib = json.loads(z.read("library.json"))
+    f5 = [f for f in lib["folders"] if f["ff_folder_id"] == 5][0]
+    f3 = [f for f in lib["folders"] if f["ff_folder_id"] == 3][0]
+    assert f5["parent_id"] == f3["id"] and lib["groups"][0]["name"] == "Test Group"
+    # directory export + tamper detection
+    d = str(tmp_path / "dir")
+    archive.write_archive(db, s, sel, d)
+    assert archive.verify(d)["ok"]
+    with open(os.path.join(d, "stories", st["html_path"]), "ab") as f:
+        f.write(b"x")
+    assert not archive.verify(d)["ok"]
+    # import into an empty library
+    os.environ["FFA_HOME"] = str(tmp_path / "home2")
+    from app.settings import Settings
+    s2 = Settings(str(tmp_path / "s2.json"))
+    db2 = Database(str(tmp_path / "db2.db"))
+    r = archive.import_archive(db2, s2, out_zip)
+    assert r["added"] == len(sel["story_ids"])
+    st2 = db2.get_story(101)
+    assert open(os.path.join(s2.stories_dir(), st2["html_path"]), "rb").read() == orig
+    g2 = [f for f in db2.list_folders() if f.get("ff_folder_id") == 5][0]
+    assert db2.get_folder(g2["parent_id"])["ff_folder_id"] == 3 and db2.get_reading(102)["percent"] == 40.0
+    assert archive.import_archive(db2, s2, out_zip)["skipped_existing"] == r["added"]   # no duplicates
+
+
+def test_disc_split_and_verify(env, tmp_path):
+    from app.export import archive, disc
+    mgr, db, s = env["mgr"], env["db"], env["settings"]
+    mgr.start()
+    mgr.start_index(env["base"] + "/group/1/folder/2/test-folder").join(60)
+    wait_idle(mgr)
+    sel = archive.select(db)
+    assert len(sel["story_ids"]) >= 5
+    cap = 2_800_000      # tiny custom "disc" to force several volumes
+    res = disc.build(db, s, sel, str(tmp_path / "iso"), cap, readers=["html"], label="TEST")
+    assert len(res) >= 2 and all(r["verified"] and r["fits"] for r in res)
+    ids = []
+    for r in res:
+        ids += disc.verify_iso(r["path"])["manifest"]["story_ids"]
+    assert sorted(ids) == sorted(sel["story_ids"])          # every story exactly once, never split
