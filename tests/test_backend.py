@@ -641,3 +641,45 @@ def test_dreamcast_cdi(env, tmp_path):
     assert "Test Group" in folders and "\t-1\t" in folders
     with open(str(tmp_path / "x.cdi"), "rb") as f:
         assert b"1ST_READ.BIN" in f.read()       # boot executable present in the image
+
+
+def test_parse_export_outline_matches_full_parse():
+    """parse_export's fast path (header + chapter headers only) must give exactly the full-parse result."""
+    from app.metadata import parser
+    full = lambda h: parser._parse_export_soup(parser.soup_of(h))[0]
+    docs = [mock_server.export(mock_server.story(i)) for i in range(100, 112)]
+    b = docs[0]
+    docs += [
+        b.replace('<header><h1>', '<div><h1>', 1),
+        b.replace('</header>\n<hr>', '<time datetime="2020-01-01T00:00:00">x</time></header>\n<hr>'),
+        b.replace('<p class="double">', '<header><time datetime="2021-05-05T00:00:00">t</time></header><p class="double">', 1),
+        b.replace('<img class="cover"', '<img class="nocover"').replace(
+            '<p class="double">', '<img class="cover" src="http://x/y-medium.jpg"><p class="double">', 1),
+        b.replace('<p class="double">', '<div class="description">in chapter</div><p class="double">', 1),
+        b.replace('<p class="double">', '<details>spoiler</details><p class="double">', 1),
+        b.replace('</header>\n<hr>', '<section class="description">top</section></header>\n<hr>').replace(
+            '<p class="double">', '<div class="description">later</div><p class="double">', 1),
+        b.replace('<body><header>', '<body><div>').replace('</header>\n<hr>', '</div>\n<hr>'),
+        b.replace('<p class="double">', '<article><header><h2>nested</h2></header>x</article><p class="double">', 1),
+        b.replace('<p class="double">', '<article><p>nested, no header</p></article><p class="double">', 1),
+        b.replace('<article class="chapter">', '<ARTICLE class="chapter">').replace('</article>', '</ARTICLE>'),
+        b.replace('<article class="chapter"><header><h1>', '<article class="chapter"><header><span>x</span></header><h1>'),
+        "<html><body><h1>T</h1><h1>c1</h1><h1>c2</h1></body></html>",
+        b.replace('</body>', '<header><img src="http://cdn/x.png"><time datetime="2023-03-03T00:00:00"></time></header></body>'),
+    ]
+    docs += [
+        b.replace('<img class="cover"', '<img class="Cover"'),
+        b.replace('<img class="cover"', '<IMG class="x cover y"'),
+        b.replace('<p class="double">', '<span class="a  story-description\tb">m</span><p class="double">', 1),
+        b.replace('<hr>', '<hr><details>body child</details>', 1),
+        b.replace('<hr>', '<hr><div><details>not a body child</details></div>', 1),
+        b.replace('</header>\n<hr>', '<time datetime="">x</time><time>no attr</time></header>\n<hr>'),
+        b.replace('<article class="chapter">', '<article class="story chapter">'),
+        b.replace('<article class="chapter">', '<article class="Chapter">'),
+    ]
+    for h in docs:
+        assert parser.parse_export(h) == full(h)
+        soup = parser.soup_of(h)                                # the one-pass matcher == the CSS selectors
+        assert parser._export_extras(soup) == tuple(soup.select_one(q) for q in parser.EXPORT_EXTRA_SELECTORS)
+        assert soup.find_all("article", class_="chapter") == soup.select("article.chapter")
+    assert parser._export_outline(docs[0]) is not None          # the shortcut is really used for normal exports

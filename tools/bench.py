@@ -294,7 +294,59 @@ def step_covers(d):
     return out
 
 
-STEPS = {"db": step_db, "gui": step_gui, "export": step_export, "covers": step_covers}
+def step_import(d):
+    """Export the library as a plain .fagz (no readers), then time importing it into an empty library."""
+    import shutil
+    import tempfile
+    os.environ["FFA_HOME"] = d
+    from app import paths
+    from app.database.db import Database
+    from app.settings import Settings
+    from app.export import archive
+    db = Database(paths.database_path())
+    sel = archive.select(db)
+    tmp = tempfile.mkdtemp(prefix="fagbench-")
+    try:
+        src = os.path.join(tmp, "x.fagz")
+        t = time.perf_counter()
+        archive.write_archive(db, Settings(), sel, src, as_zip=True, readers=[])
+        out = {"export_zip_plain": _ms(t), "size_mb": round(os.path.getsize(src) / 1e6, 1)}
+        home = os.path.join(tmp, "home")
+        os.makedirs(home)
+        os.environ["FFA_HOME"] = home
+        db2 = Database(os.path.join(home, "library.db"))
+        s2 = Settings(os.path.join(home, "settings.json"))
+        t = time.perf_counter()
+        r = archive.import_archive(db2, s2, src)
+        out["import_into_empty"] = _ms(t)
+        out["imported"] = r["added"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    out["peak_rss_mb"] = _rss()
+    return out
+
+
+def step_reindex(d):
+    """Rebuild a library database from the story files on disk (Library & recovery > Rebuild library index)."""
+    import shutil
+    import tempfile
+    os.environ["FFA_HOME"] = d
+    from app.database.db import Database
+    from app.settings import Settings
+    from app import recovery
+    tmp = tempfile.mkdtemp(prefix="fagbench-")
+    try:
+        db2 = Database(os.path.join(tmp, "library.db"))
+        t = time.perf_counter()
+        n = recovery.rebuild_from_disk(db2, Settings())
+        out = {"reindex_from_disk": _ms(t), "stories": n}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    out["peak_rss_mb"] = _rss()
+    return out
+
+STEPS = {"db": step_db, "gui": step_gui, "export": step_export, "covers": step_covers, "import": step_import,
+         "reindex": step_reindex}
 
 if __name__ == "__main__":
     if sys.argv[1] == "gen":

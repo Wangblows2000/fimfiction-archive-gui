@@ -492,9 +492,76 @@ def parse_story_page(html: str, page_url: str) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------- export (story)
+_ARTICLE_RE = re.compile(r"<article\b[^>]*>", re.I)
+_HEADER_END_RE = re.compile(r"</header\s*>", re.I)
+_DESC_RISK_RE = re.compile(r"<[^>]*description|<details", re.I)
+_COVER_RISK_RE = re.compile(r"<img[^>]*cover", re.I)
+
+
+def _export_outline(html: str) -> Optional[Tuple[str, str]]:
+    """(outline, dropped): the document up to the first <article>, plus every <article> cut after its <header>.
+
+    Chapter text is most of an export and parse_export never looks at it, so parsing the outline is several
+    times faster. Returns None when the shortcut might not give the same answer (an article without a leading
+    <header>), in which case the caller parses the whole document."""
+    arts = list(_ARTICLE_RE.finditer(html))
+    if not arts:
+        return None
+    parts, dropped = [html[:arts[0].start()]], []
+    for i, a in enumerate(arts):
+        seg = html[a.end():arts[i + 1].start() if i + 1 < len(arts) else len(html)]
+        if not seg.lstrip()[:7].lower() == "<header":
+            return None
+        h = _HEADER_END_RE.search(seg)
+        if h is None:
+            return None
+        parts.append(a.group(0) + seg[:h.end()] + "</article>")
+        dropped.append(seg[h.end():])
+    return "".join(parts) + "</body></html>", "".join(dropped)
+
+
 def parse_export(html: str) -> Dict[str, Any]:
     """Parse Fimfiction's HTML export: title, author, chapter list."""
-    s = soup_of(html)
+    outline = _export_outline(html)
+    if outline is not None:
+        info, found = _parse_export_soup(soup_of(outline[0]))
+        dropped = outline[1]
+        # A description, cover or date that is not in the story header could, in theory, sit in chapter text
+        # that the outline left out. Only then is the whole document parsed (same result as before).
+        risky = {"description": bool(_DESC_RISK_RE.search(dropped)),
+                 "cover": bool(_COVER_RISK_RE.search(dropped)) or ("<img" in dropped.lower() and "<header" in dropped.lower()),
+                 "published": "<time" in dropped.lower() and "<header" in dropped.lower()}
+        if not any(risky[k] and (found[k] is None or found[k].find_parent("article") is not None) for k in risky):
+            return info
+    return _parse_export_soup(soup_of(html))[0]
+
+
+EXPORT_EXTRA_SELECTORS = ("section.description, .description, .story-description, header details, body > details",
+                          "img.cover, header img", "header time[datetime]")
+
+
+def _export_extras(s) -> Tuple[Any, Any, Any]:
+    """The first element matching each of EXPORT_EXTRA_SELECTORS (description, cover, date), in one pass.
+    Same result as three soupsieve select_one() calls, which were a third of parse_export's time."""
+    desc = cov = tm = None
+    for el in s.find_all(True):
+        n = el.name
+        cls = el.get("class") or ()
+        if isinstance(cls, str):
+            cls = cls.split()
+        if desc is None and ("description" in cls or "story-description" in cls or (n == "details" and (
+                (el.parent is not None and el.parent.name == "body") or el.find_parent("header") is not None))):
+            desc = el
+        if cov is None and n == "img" and ("cover" in cls or el.find_parent("header") is not None):
+            cov = el
+        if tm is None and n == "time" and el.has_attr("datetime") and el.find_parent("header") is not None:
+            tm = el
+        if desc is not None and cov is not None and tm is not None:
+            break
+    return desc, cov, tm
+
+
+def _parse_export_soup(s) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     info: Dict[str, Any] = {"title": "", "author": "", "chapters": []}
     head = s.find("header")
     if head is not None:
@@ -512,7 +579,7 @@ def parse_export(html: str) -> Dict[str, Any]:
     if not info["title"] and s.title:
         info["title"] = _text(s.title)
     chapters = []
-    arts = s.select("article.chapter") or s.select("article")
+    arts = s.find_all("article", class_="chapter") or s.find_all("article")
     for art in arts:
         hdr = art.find("header")
         h = (hdr or art).find(["h1", "h2", "h3"])
@@ -523,16 +590,14 @@ def parse_export(html: str) -> Dict[str, Any]:
         hs = body.find_all("h1")[1:] if head is not None else body.find_all("h1")
         chapters = [_text(h) for h in hs] or [_text(h) for h in body.find_all("h2")]
     info["chapters"] = chapters
-    desc = s.select_one("section.description, .description, .story-description, header details, body > details")
+    desc, cov, tm = _export_extras(s)
     if desc is not None:
         info["description"] = _text(desc)
-    cov = s.select_one("img.cover, header img")
     if cov is not None and cov.get("src", "").startswith("http"):
         info["cover_url"] = best_cover_url(cov["src"])
-    tm = s.select_one("header time[datetime]")
     if tm is not None:
         info["published"] = tm["datetime"][:19]
-    return info
+    return info, {"description": desc, "cover": cov, "published": tm}
 
 
 def validate_export(data: bytes, expected_len: Optional[int] = None, expected_chapters: int = 0,

@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+from typing import List
 
 
 def base_dir() -> str:
@@ -79,7 +80,10 @@ def safe_name(name: str, max_len: int = 80) -> str:
     return n
 
 
-def atomic_write_bytes(path: str, data: bytes) -> None:
+def atomic_write_bytes(path: str, data: bytes, fsync: bool = True) -> None:
+    """Write via a temporary file and os.replace, so `path` is never left half-written.
+    With fsync=False the caller must call sync_files() on the written paths before relying on them
+    (used by bulk imports: one flush per batch instead of one per file)."""
     d = os.path.dirname(path)
     os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-", suffix=".part")
@@ -87,7 +91,8 @@ def atomic_write_bytes(path: str, data: bytes) -> None:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
-            os.fsync(f.fileno())
+            if fsync:
+                os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -95,6 +100,22 @@ def atomic_write_bytes(path: str, data: bytes) -> None:
         except OSError:
             pass
         raise
+
+
+def sync_files(paths: List[str]) -> None:
+    """Make files written with atomic_write_bytes(fsync=False) durable. POSIX: one os.sync() for the batch;
+    elsewhere (Windows): flush each file."""
+    if not paths:
+        return
+    if hasattr(os, "sync"):
+        os.sync()
+        return
+    for p in paths:
+        try:
+            with open(p, "r+b") as f:
+                os.fsync(f.fileno())
+        except OSError:
+            pass
 
 
 def atomic_write_text(path: str, text: str) -> None:

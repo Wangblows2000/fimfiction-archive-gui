@@ -434,6 +434,9 @@ def _archive_paths(data: Dict[str, Any]) -> List[str]:
     return [x for x in out if x]
 
 
+IMPORT_BATCH = 500        # stories whose files are flushed to disk together before their rows are committed
+
+
 def import_archive(db, settings, path: str) -> Dict[str, int]:
     """Merge a unified archive into this library. Existing stories/files are never overwritten.
 
@@ -473,7 +476,26 @@ def import_archive(db, settings, path: str) -> Dict[str, int]:
     if not all(safe_rel(p) for p in _archive_paths(data)):
         raise ValueError("Archive refused: library.json contains unsafe file paths")
     os.makedirs(root, exist_ok=True)
+    from ..paths import sync_files
     added = skipped = 0
+    batch: List[Dict[str, Any]] = []
+    written: List[str] = []
+
+    def commit_batch():
+        # files first, made durable together, then their library rows: a row never points at unflushed data
+        sync_files(written)
+        for st in batch:
+            rec = {k: st.get(k) for k in STORY_KEYS if k != "id"}
+            rec["dl_state"] = "done"
+            db.upsert_story(st["id"], rec)
+            rd_ = st.get("reading") or {}
+            if rd_.get("percent") or rd_.get("status") not in (None, "unread"):
+                db.save_progress(st["id"], rd_.get("chapter") or 0, "", rd_.get("chapter_frac") or 0, rd_.get("percent") or 0)
+                if rd_.get("status"):
+                    db.set_read_status(st["id"], rd_["status"]) if rd_["status"] != "reading" else None
+        del batch[:]
+        del written[:]
+
     for st in data["stories"]:
         cur = db.get_story(st["id"])
         if cur and cur.get("dl_state") == "done":
@@ -482,16 +504,13 @@ def import_archive(db, settings, path: str) -> Dict[str, int]:
         for k in ("html_path", "cover_path"):
             rel = st.get(k)
             if rel and exists("stories/" + rel) and not os.path.exists(os.path.join(root, rel)):
-                atomic_write_bytes(os.path.join(root, rel), read("stories/" + rel))
-        rec = {k: st.get(k) for k in STORY_KEYS if k != "id"}
-        rec["dl_state"] = "done"
-        db.upsert_story(st["id"], rec)
-        rd_ = st.get("reading") or {}
-        if rd_.get("percent") or rd_.get("status") not in (None, "unread"):
-            db.save_progress(st["id"], rd_.get("chapter") or 0, "", rd_.get("chapter_frac") or 0, rd_.get("percent") or 0)
-            if rd_.get("status"):
-                db.set_read_status(st["id"], rd_["status"]) if rd_["status"] != "reading" else None
+                atomic_write_bytes(os.path.join(root, rel), read("stories/" + rel), fsync=False)
+                written.append(os.path.join(root, rel))
+        batch.append(st)
         added += 1
+        if len(batch) >= IMPORT_BATCH:
+            commit_batch()
+    commit_batch()
     for coll in ("groups", "authors"):
         for g in data.get(coll) or []:
             for k in ("icon_path", "banner_path", "avatar_path"):
