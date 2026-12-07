@@ -31,7 +31,10 @@ screens, then returns to Library, then leaves the app. The navigation stack surv
 - A foreground service (type `dataSync`) keeps work running in the background. Its progress notification has Pause,
   Resume and Cancel buttons. Work resumes after a reboot or an app update; this can be turned off in Settings. On
   Android 13+ the app asks for notification permission the first time you start work.
-- Cloudflare and login: when Fimfiction answers with a browser check or a login page, FAG says so and offers the in-app
+- Cloudflare and login: Fimfiction normally shows a browser check before it lets an app download, so open it once in
+  the in-app browser (wait for the home page, log in if you want mature or private stories, then tap Done). The app
+  explains this on first start, and the Download tab shows an *Open Fimfiction* notice until it has been done.
+  When Fimfiction later answers with a browser check or a login page, FAG says so and offers the in-app
   browser. You complete the check yourself, and FAG reuses the browser's cookies, sending the WebView's own user agent
   so `cf_clearance` stays valid. Nothing is bypassed. HTTPS certificate validation is never relaxed, and redirects are
   followed only to http(s) URLs.
@@ -133,15 +136,19 @@ All of these were run in this environment and passed:
     package Android writes back imports on the desktop (`tests/test_themes.py`)
   - themed HTML export: `themes/` written, CSS byte-identical to the desktop's `themepack.theme_css`
   - URL classification
-- `gradle :app:testReleaseUnitTest`, 13 Robolectric 4.18.1 tests (SDK 35 runtime, native graphics):
+- `gradle :app:testReleaseUnitTest`, 18 Robolectric 4.18.1 tests (plus the optional `RealLibraryShotTest`) (SDK 35 runtime, native graphics):
   - Library list, search, back clearing the search, and rating / not-downloaded filters
   - navigation, back and rotation recreate keeping the per-section stack
   - every route building on a phone; the tablet layout using the navigation rail and grid
   - reader progress and bookmarks saved to `library.json`
+  - the reader's toolbar arrow, *Close reader* item and `android.R.id.home` close the reader; the in-app browser's
+    close button works and records that Fimfiction was opened
+  - the first-start browser-check explanation appears once; the Download tab notice until the browser was used;
+    a download started before that asks first
   - Wi-Fi transfer on localhost: 404 without the token, `library.fagz` download with every checksum verified, and a
     multipart `.fagz` upload merged into the library
   - choosing a theme persists and restyles
-  - 6 screenshot tests
+  - 7 screenshot tests
 - `gradle :app:lintRelease`: 0 errors, 9 warnings. The warnings are `UsableSpace` (FAG uses
   `File.getUsableSpace`), `SetJavaScriptEnabled` (reader and browser, deliberate), `ViewConstructor`,
   `UnusedAttribute` (`networkSecurityConfig` on API < 24) and `AlwaysShowAction`.

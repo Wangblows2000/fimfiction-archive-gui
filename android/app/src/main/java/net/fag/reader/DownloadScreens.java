@@ -71,6 +71,8 @@ final class DownloadScreens {
         EditText url;
         TextView detected;
         LinearLayout actions;
+        LinearLayout notice;
+        boolean warnedThisSession;
         String typed = "";
 
         Download(MainActivity a, String route) { super(a, route); }
@@ -80,6 +82,9 @@ final class DownloadScreens {
         @Override
         void buildTop(LinearLayout top) {
             final Context c = ctx();
+            notice = Ui.col(c);
+            top.addView(notice, Ui.lp(-1, -2));
+            fillNotice();
             LinearLayout bar = Ui.row(c);
             bar.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(4), Ui.dp(2));
             url = Ui.input(c, "Fimfiction link: story, author, group or folder");
@@ -102,6 +107,41 @@ final class DownloadScreens {
             actions = Ui.col(c);
             top.addView(actions);
             detect();
+        }
+
+        @Override void refresh() { fillNotice(); super.refresh(); }
+
+        /** Until Fimfiction has been opened in the in-app browser, say so prominently; afterwards keep a small link. */
+        void fillNotice() {
+            if (notice == null) return;
+            final Context c = ctx();
+            notice.removeAllViews();
+            final String home = app().http.baseUrl();
+            if (!app().browserVisited()) {
+                LinearLayout card = Ui.col(c);
+                card.setBackground(Ui.round(Ui.c("card"), 8, Ui.c("warn")));
+                card.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(8));
+                TextView h = Ui.title(c, "First: open Fimfiction in the browser");
+                h.setTextColor(Ui.c("text"));
+                card.addView(h);
+                TextView b = Ui.body(c, "Fimfiction shows a browser check (Cloudflare) before it lets an app download. Open it here once, "
+                        + "wait for the Fimfiction home page (log in if you want mature or private stories), then tap Done. "
+                        + "Downloads use that browser's cookies.");
+                b.setPadding(0, Ui.dp(4), 0, Ui.dp(6));
+                card.addView(b);
+                card.addView(Flow.of(c, Ui.button(c, "Open Fimfiction", true, v -> a.openBrowser(home))));
+                LinearLayout wrap = Ui.col(c);
+                wrap.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), 0);
+                wrap.addView(card, Ui.lp(-1, -2));
+                notice.addView(wrap, Ui.lp(-1, -2));
+            } else {
+                LinearLayout r = Ui.row(c);
+                r.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(8), 0);
+                TextView t = Ui.muted(c, "Downloads use the in-app browser's cookies. If Fimfiction asks for a check again:");
+                r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                r.addView(Ui.button(c, "Open browser", false, v -> a.openBrowser(home)));
+                notice.addView(r, Ui.lp(-1, -2));
+            }
         }
 
         void paste() {
@@ -130,9 +170,18 @@ final class DownloadScreens {
             }
         }
 
-        void submit(String then) {
+        void submit(final String then) {
             String u = typed.trim();
             if (u.isEmpty()) return;
+            if (!app().browserVisited() && !warnedThisSession && Parser.classifyUrl(u) != null && !kindLabel(Parser.classifyUrl(u)).isEmpty()) {
+                new AlertDialog.Builder(a).setTitle("Open Fimfiction in the browser first?")
+                        .setMessage(MainActivity.BROWSER_WHY + "\n\nYou have not opened Fimfiction in the in-app browser yet, so this "
+                                + "will probably fail. Open it, wait for the home page, tap Done, then come back and tap the button again.")
+                        .setPositiveButton("Open Fimfiction", (d, w) -> a.openBrowser(app().http.baseUrl()))
+                        .setNegativeButton("Try anyway", (d, w) -> { warnedThisSession = true; submit(then); })
+                        .show();
+                return;
+            }
             long id = app().archiver.submit(u, then);
             if (id < 0) { a.toast("That link is not a Fimfiction story, author, group or folder."); return; }
             typed = "";
@@ -291,6 +340,9 @@ final class DownloadScreens {
                 col.addView(e);
             }
             r.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+            String code = Json.str(d, "code");
+            if (Archiver.FAILED.equals(s) && ("challenge".equals(code) || "login_required".equals(code) || "mature_gate".equals(code)))
+                r.addView(Ui.button(c, "Open browser", false, v -> a.openBrowser(app().http.baseUrl() + "/story/" + sid)));
             if (Archiver.FAILED.equals(s) || Archiver.CANCELLED.equals(s))
                 r.addView(Ui.icon(c, R.drawable.ic_retry, "text", "Retry download", v -> { ar.retry(sid); a.startWork(); }));
             if (Archiver.EXCLUDED.equals(s))

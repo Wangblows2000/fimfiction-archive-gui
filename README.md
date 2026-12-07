@@ -165,7 +165,7 @@ Authors, Reading and Export**.
 * Phones get a bottom bar; tablets and landscape get a side rail and grid.
 
 **Status: unverified on devices.** The build machine has no hardware virtualisation, so the app was tested only
-on the JVM: 16 core tests against the mock server and 13 Robolectric UI tests. The screenshots are JVM renders. The library and story screenshots show the real
+on the JVM: 16 core tests against the mock server and 18 Robolectric UI tests. The screenshots are JVM renders. The library and story screenshots show the real
 15-story library from the desktop, imported as a `.fagz` through the app's own *Import* path.
 The foreground service, file pickers, notifications and the in-app browser's Cloudflare flow have not been
 checked on a real Android system. Details are in [android/README.md](android/README.md).
@@ -173,6 +173,7 @@ checked on a real Android system. Details are in [android/README.md](android/REA
 | | | |
 |---|---|---|
 | ![Android library](docs/screenshots/android/phone-library.png) | ![Android story details](docs/screenshots/android/phone-story-details.png) | ![Android themes](docs/screenshots/android/phone-themes.png) |
+| ![First start: open Fimfiction in the browser](docs/screenshots/android/phone-first-run.png) First start | ![Download tab browser-check notice](docs/screenshots/android/phone-download-browser-check.png) Download tab before the browser check | |
 
 ## Dreamcast and DOS experimental builds
 

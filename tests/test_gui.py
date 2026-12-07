@@ -506,3 +506,30 @@ def test_theme_editor_workflow(gui, tmp_path, monkeypatch):
     assert tid not in {x["id"] for x in themes.list_themes()}
     assert ctx.settings.get("theme") == "fimfiction-light" and theme.colors()["top"] != "#123456"
     ed.close()
+
+
+def test_icon_pixmaps_have_requested_size(gui):
+    """Themed icons must hand Qt a pixmap of the requested logical size. A 2x pixmap with ratio 1 is
+    drawn twice as large by Qt on Windows (seen in FAG.exe on Windows and under Wine)."""
+    from app.qt import QtCore
+    from app.ui import theme
+    for name, colour in (("download", ""), ("queue", "top_text"), ("star", "#d4a017")):
+        ic = theme.icon(name, colour)
+        for s in (12, 18, 22):
+            pm = ic.pixmap(QtCore.QSize(s, s))
+            assert not pm.isNull(), name
+            assert round(pm.width() / pm.devicePixelRatio()) == s, (name, s, pm.width(), pm.devicePixelRatio())
+
+
+def test_focused_top_search_stays_readable(gui):
+    """Focused, the top search box turns light; its placeholder must switch to a dark muted colour."""
+    from app.qt import QtGui
+    from app.ui import theme
+    app, win = gui["app"], gui["win"]
+    top = win.top
+    top._style_search(True)
+    ph = top.edit.palette().color(QtGui.QPalette.PlaceholderText)
+    assert ph.name() == QtGui.QColor(theme.colors()["muted"]).name()
+    top._style_search(False)
+    ph = top.edit.palette().color(QtGui.QPalette.PlaceholderText)
+    assert ph.name() == QtGui.QColor(theme.colors()["top_text"]).name() and ph.alpha() < 255

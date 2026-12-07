@@ -88,6 +88,18 @@ public class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    public void firstRun() throws Exception {
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, false).putBoolean(App.BROWSER_INTRO_SHOWN, false).apply();
+        MainActivity a = main();
+        Shots.shotWithDialog(a, "phone-first-run");
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        if (d != null) d.dismiss();
+        go(a, 1, null);
+        Shots.shot(a, "phone-download-browser-check");
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
     public void phoneDark() throws Exception {
         app.prefs.edit().putString("theme", "fimfiction-dark").apply();
         MainActivity a = main();

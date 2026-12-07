@@ -72,6 +72,8 @@ final class DemoData {
 
     static void install(App app) throws Exception {
         LibraryStore lib = app.lib;
+        // an established user: Fimfiction has already been opened in the in-app browser
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, true).putBoolean(App.BROWSER_INTRO_SHOWN, true).apply();
         for (Object[] s : STORIES) addStory(lib, s);
         long now = System.currentTimeMillis() / 1000;
         lib.setReading(501, Json.map("status", "reading", "chapter", 7L, "chapter_frac", 0.45, "percent", 62.0, "last_opened", Util.isoUtc(now - 3600), "seconds", 5400L));

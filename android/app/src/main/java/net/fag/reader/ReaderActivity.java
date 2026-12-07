@@ -99,9 +99,10 @@ public class ReaderActivity extends Activity {
         android.graphics.drawable.Drawable back = getDrawable(R.drawable.ic_back).mutate();
         back.setTint(Ui.c("top_text"));
         bar.setNavigationIcon(back);
-        bar.setNavigationContentDescription("Back");
-        bar.setNavigationOnClickListener(v -> finish());
+        bar.setNavigationContentDescription("Close reader");
         setActionBar(bar);
+        // after setActionBar(): it installs its own navigation listener and would replace an earlier one
+        bar.setNavigationOnClickListener(v -> close());
         Ui.tintOverflow(bar);
         root.addView(bar, Ui.lp(-1, -2));
         getWindow().setStatusBarColor(MainActivity.darker(Ui.c("top")));
@@ -307,12 +308,15 @@ public class ReaderActivity extends Activity {
         m.add(0, 3, 0, "Bookmarks");
         m.add(0, 4, 0, "Reading settings");
         m.add(0, 5, 0, "Mark as finished");
+        m.add(0, 6, 0, "Close reader");
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem it) {
         switch (it.getItemId()) {
+            case android.R.id.home:
+            case 6: close(); return true;
             case 1: chapterList(); return true;
             case 2: addBookmark(); return true;
             case 3: bookmarks(); return true;
@@ -327,6 +331,9 @@ public class ReaderActivity extends Activity {
         }
         return super.onOptionsItemSelected(it);
     }
+
+    /** Leave the reader; the reading position is saved in onPause. */
+    void close() { finish(); }
 
     void chapterList() {
         String[] items = new String[nChapters()];

@@ -249,9 +249,18 @@ class _ThemedIconEngine(QtGui.QIconEngine):
             return _current.get("muted", "#888888")
         return _current.get(self.key) or _current["text"]
 
+    # The pixmap must be exactly the size Qt asks for (or carry a matching device pixel ratio): Qt on
+    # Windows draws a 2x pixmap with ratio 1 at twice the size, which made every button icon too big.
     def pixmap(self, size, mode, state):
         w, h = max(1, size.width()), max(1, size.height())
-        return _render(self.name, self._color(mode), w * 2, h * 2)
+        return _render(self.name, self._color(mode), w, h)
+
+    def scaledPixmap(self, size, mode, state, scale):    # Qt 6: sharp on high-DPI screens
+        scale = max(1.0, float(scale or 1.0))
+        w, h = max(1, size.width()), max(1, size.height())
+        pm = QtGui.QPixmap(_render(self.name, self._color(mode), int(round(w * scale)), int(round(h * scale))))
+        pm.setDevicePixelRatio(scale)
+        return pm
 
     def paint(self, painter, rect, mode, state):
         pm = _render(self.name, self._color(mode), rect.width() * 2, rect.height() * 2)

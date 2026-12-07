@@ -92,6 +92,23 @@ Measured with `tools/bench.py` on the same machine before and after. Details are
   it was missing offline or when the image server was slow. It now shows the archived `cover.jpg`.
 - The story copies in HTML exports (`read.html`) showed a broken cover, because they pointed at the remote URL.
   They now use the archived cover.
+- **Windows: button and sidebar icons were drawn too large** (reported on a real Windows PC, and visible under
+  Wine). The themed icon engine handed Qt a pixmap twice the requested size without marking it as high-DPI, and Qt
+  on Windows drew it at that size, which also cut off labels such as "Queue", "Random story" and "Filters". Icons
+  are now rendered at the requested size, with a separate high-DPI path. Checked under Wine with both `FAG.exe`
+  (Qt 6) and `FAG_Legacy.exe` (Qt 5), plus a regression test (`test_icon_pixmaps_have_requested_size`). The
+  Windows screenshots were retaken.
+- The top search box was hard to read while it had keyboard focus. It turns light when focused, but its
+  placeholder text and search icon kept the top bar's light colour. They now switch to the muted text colour
+  (`test_focused_top_search_stays_readable`).
+- **Android: the reader's close arrow did nothing**, and neither did the in-app browser's close button. Both set
+  their click handler before `setActionBar()`, which replaces it. They now work, and the reader's menu also has a
+  *Close reader* item. Covered by Robolectric tests.
+- **Android: it was not clear that Fimfiction has to be opened in the in-app browser first.** On first start the
+  app now explains the browser check and offers *Open Fimfiction*. The Download tab shows a notice with the same
+  button until the browser has been used. Starting a download before that asks first, with *Try anyway* as an
+  option. Failed downloads caused by a browser check or login also get an *Open browser* button, as index jobs
+  already had.
 - `pycdlib`, needed for disc images, is now listed in both requirements files.
 - Dreamcast: d-pad auto-repeat starts later, so a short press moves one row.
 - Android built-in themes are named like the desktop ones (*Fimfiction Light* / *Fimfiction Dark*).

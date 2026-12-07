@@ -213,6 +213,102 @@ public class UiTest {
         assertEquals(android.graphics.Color.parseColor("#1f3b2d"), Ui.c("top"));
     }
 
+    static android.view.View find(android.view.View v, java.util.function.Predicate<android.view.View> p) {
+        if (p.test(v)) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                android.view.View r = find(g.getChildAt(i), p);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    static android.view.View navButton(android.app.Activity a, String description) {
+        return find(a.getWindow().getDecorView(), v -> v instanceof android.widget.ImageButton
+                && description.contentEquals(String.valueOf(v.getContentDescription())));
+    }
+
+    static boolean hasText(android.app.Activity a, String text) {
+        return find(a.getWindow().getDecorView(), v -> v instanceof android.widget.TextView
+                && String.valueOf(((android.widget.TextView) v).getText()).contains(text)) != null;
+    }
+
+    @Test
+    public void readerToolbarArrowAndCloseItemLeaveTheReader() {
+        Intent i = new Intent(app, ReaderActivity.class).putExtra("id", 502L).putExtra("chapter", 1).putExtra("frac", 0.2);
+        ReaderActivity r = Robolectric.buildActivity(ReaderActivity.class, i).setup().get();
+        android.view.View back = navButton(r, "Close reader");
+        assertNotNull("toolbar close arrow", back);
+        assertFalse(r.isFinishing());
+        back.performClick();
+        assertTrue("toolbar arrow must close the reader", r.isFinishing());
+
+        ReaderActivity r2 = Robolectric.buildActivity(ReaderActivity.class, i).setup().get();
+        assertTrue(r2.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(6)));
+        assertTrue("Close reader menu item", r2.isFinishing());
+        ReaderActivity r3 = Robolectric.buildActivity(ReaderActivity.class, i).setup().get();
+        assertTrue(r3.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(android.R.id.home)));
+        assertTrue("android.R.id.home", r3.isFinishing());
+    }
+
+    @Test
+    public void browserCloseArrowWorksAndRemembersTheVisit() {
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, false).apply();
+        BrowserActivity b = Robolectric.buildActivity(BrowserActivity.class, new Intent(app, BrowserActivity.class)).setup().get();
+        android.view.View close = navButton(b, "Close");
+        assertNotNull(close);
+        close.performClick();
+        assertTrue(app.browserVisited());
+        // finishes at once, or first offers to retry failed items in the queue
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(b.isFinishing() || (d != null && d.isShowing()));
+    }
+
+    @Test
+    public void firstStartExplainsTheBrowserCheckOnce() {
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, false).putBoolean(App.BROWSER_INTRO_SHOWN, false).apply();
+        org.robolectric.shadows.ShadowDialog.reset();
+        Robolectric.buildActivity(MainActivity.class).setup().get();
+        Shots.settle();
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotNull("first-run explanation", d);
+        assertTrue(d.isShowing());
+        assertTrue(app.prefs.getBoolean(App.BROWSER_INTRO_SHOWN, false));
+        d.dismiss();
+        org.robolectric.shadows.ShadowDialog.reset();
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        Shots.settle();
+        assertEquals("shown only once", null, org.robolectric.shadows.ShadowDialog.getLatestDialog());
+
+        // the Download screen keeps saying it until the browser has been used
+        a.select(1);
+        Shots.settle();
+        assertTrue(hasText(a, "First: open Fimfiction in the browser"));
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, true).apply();
+        a.current.refresh();
+        Shots.settle();
+        assertFalse(hasText(a, "First: open Fimfiction in the browser"));
+        assertTrue(hasText(a, "If Fimfiction asks for a check again"));
+    }
+
+    @Test
+    public void downloadingBeforeTheBrowserCheckAsksFirst() {
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, false).apply();
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        a.select(1);
+        Shots.settle();
+        DownloadScreens.Download dl = (DownloadScreens.Download) a.current;
+        int before = app.archiver.downloads().size() + app.archiver.jobs().size();
+        dl.url.setText("https://www.fimfiction.net/story/424242/a-story");
+        org.robolectric.shadows.ShadowDialog.reset();
+        dl.submit("none");
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotNull("asks to open the browser first", d);
+        assertEquals("nothing queued yet", before, app.archiver.downloads().size() + app.archiver.jobs().size());
+    }
+
     static int status(URL u) throws Exception {
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
         try { return c.getResponseCode(); } finally { c.disconnect(); }

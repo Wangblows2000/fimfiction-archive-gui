@@ -143,6 +143,8 @@ class TopBar(QtWidgets.QFrame):
         self.edit.setMaximumWidth(460)
         self.edit.setMinimumWidth(220)
         self._search_act = self.edit.addAction(theme.icon("search", "top_icon"), QtWidgets.QLineEdit.LeadingPosition)
+        self.edit.installEventFilter(self)
+        self._style_search(False)
         self.edit.textChanged.connect(self.search)
         lay.addWidget(self.edit, 1)
         lay.addStretch(1)
@@ -157,8 +159,26 @@ class TopBar(QtWidgets.QFrame):
         self.settings_btn.clicked.connect(self.settings)
         lay.addWidget(self.settings_btn)
 
+    def eventFilter(self, obj, ev):
+        if obj is self.edit and ev.type() in (QtCore.QEvent.FocusIn, QtCore.QEvent.FocusOut):
+            self._style_search(ev.type() == QtCore.QEvent.FocusIn)
+        return super().eventFilter(obj, ev)
+
+    def _style_search(self, focused: bool):
+        """The focused search box switches to the light input background; its placeholder text and icon must
+        follow, or they stay in the top bar's light colour and become unreadable."""
+        c = theme.colors()
+        pal = self.edit.palette()
+        ph = QtGui.QColor(c["muted"] if focused else c["top_text"])
+        if not focused:
+            ph.setAlpha(170)
+        pal.setColor(QtGui.QPalette.PlaceholderText, ph)
+        self.edit.setPalette(pal)
+        self._search_act.setIcon(theme.icon("search", "muted" if focused else "top_icon"))
+
     def refresh_theme(self):
         self.logo.setPixmap(theme.logo_pixmap(30))
+        self._style_search(self.edit.hasFocus())
 
     def set_counts(self, archived: int, active: int, queued: int):
         self.count.setText("{:,} stor{} archived".format(archived, "y" if archived == 1 else "ies"))

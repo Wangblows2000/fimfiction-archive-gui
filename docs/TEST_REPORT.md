@@ -31,11 +31,11 @@ This run found two bugs, both fixed in 2.0.2 (see the CHANGELOG):
 
 | Area | How | Result |
 |---|---|---|
-| Desktop app, Python test suite | `pytest tests/` under Xvfb/offscreen, Python 3.13, PySide6 6.12 | 46/46 passed |
+| Desktop app, Python test suite | `pytest tests/` under Xvfb/offscreen, Python 3.13, PySide6 6.8.1 | 48/48 passed |
 | Windows modern `FAG.exe` | Wine 11: `--selftest`, smoke run against the mock server, screenshot | self-test passed; smoke: 10 of 11 mock stories downloaded (story 108 is broken on both sources by design), 4 folders, 1 nested, 0 log errors; real-library screenshot |
 | Windows legacy `FAG_Legacy.exe` (Python 3.8 / PySide2) | Wine 11: `--selftest`, smoke run, screenshot | self-test passed (Python 3.8.10, OpenSSL 1.1.1k, PySide2); smoke: same result as `FAG.exe`; Midnight Library screenshot |
 | Linux binary and AppImage | `--selftest` and smoke run under Xvfb | both self-tests passed; binary smoke: 10 of 11 mock stories, 4 folders (1 nested), 0 log errors |
-| Android | Gradle: 16 core JUnit + 13 Robolectric tests, `lintRelease`, `apksigner verify`, `aapt2 dump badging` | 29/29 passed, lint 0 errors, signature valid |
+| Android | Gradle: 16 core JUnit + 18 Robolectric tests (+1 optional, skipped), `lintRelease`, `apksigner verify`, `aapt2 dump badging` | 34/34 passed, lint 0 errors, signature valid |
 | Exported HTML reader | Chromium (Playwright), acorn ES3 parse | passed |
 | Legacy no-JS HTML | Dillo 3.0.5, NetSurf 3, lynx, links | rendered and themed; no real IE4/Netscape |
 | DOS export | DOSBox 0.74 | passed (screenshots in `docs/screenshots/dos/`) |
@@ -102,7 +102,7 @@ This run found two bugs, both fixed in 2.0.2 (see the CHANGELOG):
   - A theme exported by Android imports on desktop.
   - Android CSS is byte-identical to the desktop's.
 
-Result: **46 passed, 0 failed** in 168 s (24 backend, 11 GUI, 11 theme tests), run on the final 2.0.2 source.
+Result: **48 passed, 0 failed** in 169 s (24 backend, 13 GUI, 11 theme tests), run on the final 2.0.2 source.
 
 ## Theme testing (spec checklist)
 
@@ -156,15 +156,18 @@ Run with Gradle 8.14.3 and JDK 21: `:core:test :app:testReleaseUnitTest :app:ass
   - theme packages;
   - desktop theme import;
   - themed HTML export.
-* **App** (13 Robolectric tests, SDK 35 runtime):
+* **App** (18 Robolectric tests, SDK 35 runtime):
   - library search and filters;
   - navigation and rotation;
   - every route on a phone;
   - tablet rail and grid;
   - reader progress and bookmarks;
+  - the reader's and the in-app browser's close buttons (toolbar arrow, menu item, `android.R.id.home`);
+  - the first-run browser-check explanation (shown once), the Download tab notice, and the question before a
+    download when the browser has not been used yet;
   - Wi-Fi transfer on localhost;
   - theme persistence;
-  - 6 screenshot generators;
+  - 7 screenshot generators;
   - `RealLibraryShotTest`, which runs only when given a `.fagz` (`-Dfag.realFagz=FILE`) and is reported as
     skipped otherwise.
 * **Lint:** 0 errors. **APK:** `aapt2 dump badging` shows `net.fag.reader` 2.0.2 (versionCode 3), min SDK 21, target
@@ -203,14 +206,16 @@ All four were built from the final 2.0.2 source on 2026-12-06 and then tested as
 |---|---|---|---|---|
 | `FAG.exe` | PyInstaller, Python 3.12 (Windows) under Wine 11 | 185 MB | passed: OpenSSL 3.0.15, SQLite JSON1, export ZIP/ISO/CDI, QtWebEngine | 10/11 stories, 4 folders (1 nested), 0 errors |
 | `FAG_Legacy.exe` | PyInstaller, Python 3.8.10, PySide2 (Windows) under Wine 11 | 131 MB | passed: OpenSSL 1.1.1k, same checks | 10/11 stories, 4 folders (1 nested), 0 errors |
-| `FAG-linux-x86_64` | PyInstaller, Python 3.13, PySide6 6.12 | 241 MB | passed: OpenSSL 3.5, same checks | 10/11 stories, 4 folders (1 nested), 0 errors |
+| `FAG-linux-x86_64` | PyInstaller, Python 3.13, PySide6 6.8.1 | 241 MB | passed: OpenSSL 3.5, same checks | 10/11 stories, 4 folders (1 nested), 0 errors |
 | `FAG-x86_64.AppImage` | the binary above plus `appimagetool` | 240 MB | passed (run with `--appimage-extract-and-run`, no FUSE in the container) | not run separately; it contains the same binary |
 
 The eleventh mock story (108) is broken on both the mock Fimfiction and the mock fimfetch on purpose; it must
 fail, and it did. `FAG.exe` also ran on a copy of the real 15-story library and drew every cover
 (`docs/screenshots/windows/windows-library.png`).
 
-**Under Wine only.** Wine is not Windows. Font substitution clips some button labels in the Wine screenshots.
+**Under Wine only.** Wine is not Windows. The earlier Wine screenshots had oversized icons and cut-off button
+labels. That was a real bug (the themed icon engine returned 2x pixmaps without a high-DPI ratio), not a font
+problem. The owner saw it on a real Windows PC as well. It is fixed, and the screenshots were retaken.
 Nothing was run on real Windows 7, 8, 10 or 11, or on Windows 9x.
 
 ## Release integrity

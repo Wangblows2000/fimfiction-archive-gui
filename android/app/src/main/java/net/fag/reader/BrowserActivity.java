@@ -43,8 +43,8 @@ public class BrowserActivity extends Activity {
         close.setTint(Ui.c("top_text"));
         bar.setNavigationIcon(close);
         bar.setNavigationContentDescription("Close");
-        bar.setNavigationOnClickListener(v -> done());
         setActionBar(bar);
+        bar.setNavigationOnClickListener(v -> done());   // after setActionBar(), which replaces earlier listeners
         Ui.tintOverflow(bar);
         root.addView(bar, Ui.lp(-1, -2));
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -103,6 +103,7 @@ public class BrowserActivity extends Activity {
     @Override
     public boolean onOptionsItemSelected(MenuItem it) {
         switch (it.getItemId()) {
+            case android.R.id.home:
             case 1: done(); return true;
             case 2: web.reload(); return true;
             case 3:
@@ -121,6 +122,7 @@ public class BrowserActivity extends Activity {
     void done() {
         CookieManager.getInstance().flush();
         final App app = App.get(this);
+        app.prefs.edit().putBoolean(App.BROWSER_VISITED, true).apply();
         int failed = 0;
         for (java.util.Map<String, Object> j : app.archiver.jobs()) if ("failed".equals(net.fag.core.Json.str(j, "state"))) failed++;
         Integer fd = app.archiver.counts().get("failed");

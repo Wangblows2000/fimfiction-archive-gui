@@ -33,6 +33,12 @@ public class App extends Application {
     Archiver archiver;
     Themes.Store themes;
     SharedPreferences prefs;
+    /** Set once the user has opened Fimfiction in the in-app browser and tapped Done / closed it. */
+    static final String BROWSER_VISITED = "browser_visited";
+    /** Set once the first-run "open Fimfiction in the browser first" explanation has been shown. */
+    static final String BROWSER_INTRO_SHOWN = "browser_intro_shown";
+
+    boolean browserVisited() { return prefs.getBoolean(BROWSER_VISITED, false); }
     /** Long work started from the UI (imports, exports, scans). */
     final ExecutorService io = Executors.newSingleThreadExecutor();
     /** Cover and image decoding. */

@@ -37,7 +37,7 @@ The project brief ruled out shipping a broken XP build or weakening certificate 
 ## Android
 
 The app targets Android 5.0+ (API 21) and API 34. It was built, linted and tested on the JVM: 16 core JUnit tests
-and 13 Robolectric UI tests. It has **never run on a device or an emulator**, because the build machine has no
+and 18 Robolectric UI tests. It has **never run on a device or an emulator**, because the build machine has no
 hardware virtualisation. See [android/README.md](../android/README.md#what-was-not-tested) for the parts that only
 a device can check. On API 21–23, exports larger than 4 GB or 65,535 files fail, because Zip64 support starts at
 API 24.

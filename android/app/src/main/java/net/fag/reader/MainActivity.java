@@ -89,6 +89,7 @@ public class MainActivity extends Activity implements LibraryStore.Listener, Arc
         app.archiver.addListener(this);
         if (state == null) handleIntent(getIntent());
         app.ensureService();
+        if (state == null && !app.prefs.getBoolean(App.BROWSER_INTRO_SHOWN, false)) browserIntro();
     }
 
     @Override
@@ -282,7 +283,7 @@ public class MainActivity extends Activity implements LibraryStore.Listener, Arc
         m.add(0, 2, 0, "Themes");
         m.add(0, 3, 0, "Storage");
         m.add(0, 4, 0, "Wi-Fi transfer");
-        m.add(0, 5, 0, "Fimfiction in browser (log in / browser check)");
+        m.add(0, 5, 0, "Open Fimfiction in browser (browser check / log in)");
         m.add(0, 6, 0, "Import archive or theme…");
         return true;
     }
@@ -298,6 +299,21 @@ public class MainActivity extends Activity implements LibraryStore.Listener, Arc
             case 6: pickImport(); return true;
         }
         return super.onOptionsItemSelected(it);
+    }
+
+    static final String BROWSER_WHY = "Fimfiction protects its site with a browser check (Cloudflare), and some stories are only "
+            + "shown to logged-in readers. FAG cannot pass that check by itself and never tries to get around it.";
+
+    /** First start: explain that Fimfiction has to be opened once in the in-app browser before downloading. */
+    AlertDialog browserIntro() {
+        App.get(this).prefs.edit().putBoolean(App.BROWSER_INTRO_SHOWN, true).apply();
+        return new AlertDialog.Builder(this).setTitle("Before your first download")
+                .setMessage(BROWSER_WHY + "\n\nOpen Fimfiction in the in-app browser first: wait until the Fimfiction home page "
+                        + "appears (log in too if you want mature or private stories), then tap Done. Downloads use that browser's "
+                        + "cookies.\n\nIf Fimfiction asks for the check again later, FAG tells you. You can always open the browser "
+                        + "from the Download tab or the ⋮ menu.")
+                .setPositiveButton("Open Fimfiction", (d, w) -> openBrowser(App.get(this).http.baseUrl()))
+                .setNegativeButton("Later", null).show();
     }
 
     void openBrowser(String url) {
